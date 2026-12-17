@@ -1,0 +1,79 @@
+from pathlib import Path
+import sys
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from main import app  # noqa: E402
+
+client = TestClient(app)
+
+
+def test_match_cross_brand_default_nagpur_pool():
+    payload = {
+        "sos_specs": {
+            "part_name": "Deep Groove Ball Bearing",
+            "part_code": "6205-2RS",
+            "equivalents": ["FAG 6205-2RSR", "NTN 6205LLU"],
+        },
+        "requester_lat": 21.1167,
+        "requester_lng": 78.9833,
+        "radius_km": 10.0,
+    }
+    res = client.post("/ai/match", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_found"] == 3
+    assert data["needs_pull_broadcast"] is False
+    # Exact match at closest factory should rank first with borrow_replace
+    top = data["matches"][0]
+    assert top["part_code"] == "6205-2RS"
+    assert top["match_type"] == "exact"
+    assert top["mode"] == "borrow_replace"
+    assert top["eta_mins"] <= 45
+
+
+def test_match_triggers_pull_broadcast_when_empty():
+    payload = {
+        "sos_specs": {
+            "part_name": "Custom CNC Spindle Motor",
+            "part_code": "XYZ-9999",
+            "equivalents": [],
+        },
+        "requester_lat": 21.1167,
+        "requester_lng": 78.9833,
+        "radius_km": 5.0,
+    }
+    res = client.post("/ai/match", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_found"] == 0
+    assert data["needs_pull_broadcast"] is True
+
+
+def test_verify_dispatch_fallback():
+    res = client.post(
+        "/ai/verify-dispatch",
+        data={"sos_part_code": "6205-2RS"},
+        files={"dispatch_photo": ("part.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["verified"] is True
+    assert data["detected_code"] == "6205-2RS"
+
+
+def test_cluster_heatmap():
+    res = client.get("/ai/cluster-heatmap")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["top_failing_parts"]) >= 3
+    assert len(data["hotspots"]) >= 2
+
+
+if __name__ == "__main__":
+    test_match_cross_brand_default_nagpur_pool()
+    test_match_triggers_pull_broadcast_when_empty()
+    test_verify_dispatch_fallback()
+    test_cluster_heatmap()
+    print("ALL 4 ENGINEER-2 TESTS PASSED")
