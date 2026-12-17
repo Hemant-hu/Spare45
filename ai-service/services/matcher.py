@@ -2,6 +2,7 @@ import math
 import re
 from typing import List, Tuple
 
+from db import fetch_inventory_pool
 from schemas import InventoryPoolItem, MatchRequest, MatchResponse, MatchResultItem
 from services.normalizer import KNOWN_PARTS
 
@@ -150,7 +151,11 @@ def _compute_spec_match(
 
 
 def match_inventory(req: MatchRequest) -> MatchResponse:
-    pool = req.inventory_pool or DEFAULT_NAGPUR_POOL
+    if req.inventory_pool:
+        pool = req.inventory_pool
+    else:
+        db_rows = fetch_inventory_pool()
+        pool = [InventoryPoolItem(**r) for r in db_rows] if db_rows else DEFAULT_NAGPUR_POOL
     sos = req.sos_specs or {}
     req_code = str(sos.get("part_code", "")).strip()
     req_name = str(sos.get("part_name", "")).strip()

@@ -1,7 +1,17 @@
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+
+from db import (
+    create_order_record,
+    create_sos_record,
+    get_dashboard_stats,
+    init_db,
+    list_open_sos,
+    save_inventory_items,
+    update_order_record,
+)
 
 from schemas import (
     HeatmapResponse,
@@ -31,6 +41,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+init_db()
 
 
 @app.get("/health")
@@ -98,3 +110,44 @@ async def verify_dispatch(
 @app.get("/ai/cluster-heatmap", response_model=HeatmapResponse)
 def cluster_heatmap():
     return get_cluster_heatmap()
+
+
+# --- Persistent Database Endpoints ---
+
+@app.post("/api/inventory/save")
+def api_save_inventory(payload: Dict[str, Any] = Body(...)):
+    provider_id = str(payload.get("provider_id", "fac-hingna-04"))
+    items: List[Dict[str, Any]] = payload.get("items", [])
+    if not items:
+        raise HTTPException(status_code=400, detail="No items provided to save.")
+    count = save_inventory_items(provider_id, items)
+    return {"saved": count, "provider_id": provider_id}
+
+
+@app.post("/api/sos")
+def api_create_sos(payload: Dict[str, Any] = Body(...)):
+    sos_id = create_sos_record(payload)
+    return {"sos_id": sos_id}
+
+
+@app.get("/api/sos/inbox")
+def api_sos_inbox():
+    return {"requests": list_open_sos()}
+
+
+@app.post("/api/orders")
+def api_create_order(payload: Dict[str, Any] = Body(...)):
+    return create_order_record(payload)
+
+
+@app.patch("/api/orders/{order_id}")
+def api_update_order(order_id: str, payload: Dict[str, Any] = Body(...)):
+    updated = update_order_record(order_id, payload)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return updated
+
+
+@app.get("/api/dashboard/stats")
+def api_dashboard_stats():
+    return get_dashboard_stats()
