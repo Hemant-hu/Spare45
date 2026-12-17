@@ -1,0 +1,160 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 6616 >>
+stream
+BT /F2 8.5 Tf 0.110 0.310 0.850 rg 50.0 785.0 Td (JUNCTION 2027  |  PROBLEM STATEMENT 2) Tj ET
+BT /F2 17.0 Tf 0.060 0.090 0.160 rg 50.0 765.0 Td (The Missing Spare Part - Idea, Terms & Blueprint) Tj ET
+BT /F1 9.5 Tf 0.350 0.420 0.510 rg 50.0 750.0 Td (Summary of the last 30 minutes of planning  |  Prepared Dec 15, 2026) Tj ET
+2.00 w 0.150 0.390 0.920 RG 50.0 740.0 m 545.0 740.0 l S
+3.00 w 0.150 0.390 0.920 RG 50.0 714.0 m 50.0 727.0 l S
+BT /F2 12.5 Tf 0.120 0.250 0.690 rg 58.0 716.0 Td (1. The Core Idea) Tj ET
+0.950 0.970 1.000 rg 0.750 0.830 0.950 RG 0.8 w 50.0 638.0 495.0 70.0 re B
+BT /F1 10.0 Tf 0.100 0.150 0.250 rg 60.0 694.0 Td (A hyperlocal emergency spare-part network for industrial clusters \(starting with) Tj ET
+BT /F1 10.0 Tf 0.100 0.150 0.250 rg 60.0 680.0 Td (Hingna MIDC / MIHAN, Nagpur\) that uses AI to turn messy paper/Excel stock into a) Tj ET
+BT /F1 10.0 Tf 0.100 0.150 0.250 rg 60.0 666.0 Td (private searchable network, matches broken parts across brands in seconds, and) Tj ET
+BT /F1 10.0 Tf 0.100 0.150 0.250 rg 60.0 652.0 Td (delivers them in under 45 minutes via Buy or Borrow-Now, Auto-Replace.) Tj ET
+3.00 w 0.150 0.390 0.920 RG 50.0 614.0 m 50.0 627.0 l S
+BT /F2 12.5 Tf 0.120 0.250 0.690 rg 58.0 616.0 Td (2. Key Terms & Definitions) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 574.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 596.0 Td (Requester \(Buyer Factory\)) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 596.0 Td (The factory whose machine just stopped and urgently needs a) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 583.0 Td (spare part.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 540.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 562.0 Td (Provider \(Lender / Dealer\)) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 562.0 Td (A nearby factory, local dealer, or repair shop that has the) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 549.0 Td (part in stock.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 493.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 528.0 Td (Blind Private Index) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 528.0 Td (Each factory's uploaded inventory is hidden from everyone) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 515.0 Td (else. Other users cannot browse it; only the AI matches) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 502.0 Td (against it and asks the owner for permission.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 459.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 481.0 Td (Messy Ingestion \(OCR + AI\)) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 481.0 Td (Converting photos of handwritten store registers, PDFs, or) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 468.0 Td (messy Excel sheets into clean, standardized part records.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 425.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 447.0 Td (Cross-Brand Equivalence) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 447.0 Td (Matching interchangeable parts even when names/brands differ) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 434.0 Td (\(e.g., SKF 6205-2RS <-> FAG 6205-2RSR\).) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 378.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 413.0 Td (Live Pull Broadcast) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 413.0 Td (If a part isn't in the Blind Index, the system pings nearby) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 400.0 Td (dealers/repair shops via 1-tap WhatsApp/web alert: 'Do you) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 387.0 Td (have this right now?') Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 331.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 366.0 Td (Borrow-Now, Auto-Replace) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 366.0 Td (Instead of selling its last backup part, a neighboring factory) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 353.0 Td (lends it today; the platform automatically orders a brand-new) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 340.0 Td (replacement to arrive back in 2-3 days.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 284.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 319.0 Td (RDC \(Returnable Challan\)) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 319.0 Td (Standard Indian factory paperwork \(Returnable Delivery) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 306.0 Td (Challan\) for lending/returning items without GST billing) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 293.0 Td (headaches.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 237.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 272.0 Td (Pre-Dispatch Photo Check) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 272.0 Td (Before the rider leaves, the Provider snaps a live photo of) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 259.0 Td (the part/label/measurement, and the Requester's engineer taps) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 246.0 Td (Approve to avoid wrong parts.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 203.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 225.0 Td (Gate-Pass OTP) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 225.0 Td (A 1-time QR/PIN generated for factory security guards so the) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 212.0 Td (delivery rider gets in and out in 2 minutes.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 169.0 495.0 34.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 191.0 Td (Cluster Runner) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 191.0 Td (A hyperlocal 2-wheeler/3-wheeler courier \(Porter/Borzo or) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 178.0 Td (dedicated MIDC riders\) handling 20-45 min delivery.) Tj ET
+3.00 w 0.150 0.390 0.920 RG 50.0 151.0 m 50.0 164.0 l S
+BT /F2 12.5 Tf 0.120 0.250 0.690 rg 58.0 153.0 Td (3. How It Works \(The 2 Core Flows\)) Tj ET
+BT /F2 10.5 Tf 0.060 0.090 0.160 rg 50.0 131.0 Td (Flow A: Onboarding Messy Stock \(Takes 30 Seconds\)) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 116.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 116.0 Td (1. A factory storekeeper or dealer uploads a photo of a handwritten register or a) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 103.0 Td (messy CSV/Excel file.) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 88.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 88.0 Td (2. AI Vision/Parser extracts each line \(Part Name, Code, Brand, Qty, Condition\).) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 4377 >>
+stream
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 785.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 785.0 Td (3. It normalizes the code and stores it in that factory's Blind Private Index) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 772.0 Td (\(never publicly visible\).) Tj ET
+BT /F2 10.5 Tf 0.060 0.090 0.160 rg 50.0 753.0 Td (Flow B: Emergency Breakdown -> 45-Min Delivery) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 738.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 738.0 Td (1. SOS Input: Maintenance engineer uploads a photo of the broken part/nameplate,) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 725.0 Td (types a quick note, or records a voice note.) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 710.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 710.0 Td (2. AI Extraction & Match: AI identifies the part + compatible cross-brand) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 697.0 Td (equivalents, then searches within a 5-15 km radius \(Indexed Matches + Live Pull) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 684.0 Td (Broadcast to local dealers if needed\).) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 669.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 669.0 Td (3. Choose Mode: Requester picks a match - either Buy Now \(from a dealer\) or Borrow) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 656.0 Td (& Auto-Replace \(from a neighbor factory with auto-generated RDC\).) Tj ET
+BT /F2 10.0 Tf 0.150 0.390 0.920 rg 62.0 641.0 Td (-) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 641.0 Td (4. Verify & Dispatch: Provider uploads a Pre-Dispatch Photo -> Requester taps) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 628.0 Td (Approve -> System generates a Gate-Pass OTP and dispatches a Cluster Runner ->) Tj ET
+BT /F1 9.6 Tf 0.150 0.200 0.280 rg 72.0 615.0 Td (Escrow releases payment/credit on confirmation.) Tj ET
+3.00 w 0.150 0.390 0.920 RG 50.0 592.0 m 50.0 605.0 l S
+BT /F2 12.5 Tf 0.120 0.250 0.690 rg 58.0 594.0 Td (4. Tech & AI Stack) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 539.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 574.0 Td (Frontend) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 574.0 Td (Next.js \(React\) + Tailwind CSS: Mobile-first web app with 4) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 561.0 Td (focused views \(SOS Request, Messy Stock Upload, Provider) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 548.0 Td (Approval/Gate-Pass, Cluster Impact Dashboard\).) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 492.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 527.0 Td (Backend / API) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 527.0 Td (Next.js API Routes or FastAPI \(Python\): Handles matching) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 514.0 Td (logic, distance calculation, RDC/Gate-Pass OTP generation, and) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 501.0 Td (state transitions.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 445.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 480.0 Td (AI Engine) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 480.0 Td (Gemini API \(Multimodal\): Reads photos of handwritten registers) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 467.0 Td (& broken parts, parses voice/messy text, and suggests) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 454.0 Td (cross-brand equivalent part numbers.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 398.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 433.0 Td (Database) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 433.0 Td (SQLite / PostgreSQL \(or Supabase\): Stores pre-seeded Nagpur) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 420.0 Td (\(Hingna MIDC / MIHAN\) factories, dealers, messy inventory, and) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 407.0 Td (live SOS requests for out-of-the-box demoing.) Tj ET
+0.980 0.990 1.000 rg 0.840 0.870 0.910 RG 0.8 w 50.0 351.0 495.0 47.0 re B
+BT /F2 9.2 Tf 0.060 0.090 0.160 rg 56.0 386.0 Td (Maps & Distance) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 386.0 Td (Haversine Distance + Leaflet \(OpenStreetMap\): Free,) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 373.0 Td (zero-API-key map showing nearby Nagpur industrial locations) Tj ET
+BT /F1 9.2 Tf 0.200 0.250 0.330 rg 215.0 360.0 Td (and simulated live runner ETA.) Tj ET
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000266 00000 n 
+0000000402 00000 n 
+0000007070 00000 n 
+0000007206 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+11635
+%%EOF
