@@ -17,6 +17,7 @@ import { NagpurMap } from "../components/NagpurMap";
 import { RdcModal } from "../components/RdcModal";
 import {
   dataUrlToFile,
+  fetchOrderById,
   fetchSampleFile,
   fileToDataUrl,
   gateCheckOrder,
@@ -41,17 +42,23 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: Di
   const [guardError, setGuardError] = useState("");
   const [photoUrl, setPhotoUrl] = useState<string | null>(order.dispatchPhotoData || null);
 
-  // Load real sample photo if provider didn't upload one earlier
+  // Show only the provider's actual uploaded photo (leave blank if none uploaded)
   useEffect(() => {
-    if (order.dispatchPhotoData) {
-      setPhotoUrl(order.dispatchPhotoData);
-      return;
-    }
-    fetchSampleFile("broken_bearing_demo.jpg", "image/jpeg")
-      .then(fileToDataUrl)
-      .then((d) => setPhotoUrl(d))
-      .catch(() => {});
+    setPhotoUrl(order.dispatchPhotoData || null);
   }, [order.orderId, order.dispatchPhotoData]);
+
+  // Poll backend for a newly attached provider photo if none was uploaded yet
+  useEffect(() => {
+    if (photoUrl || order.delivered) return;
+    const timer = setInterval(async () => {
+      const live = await fetchOrderById(order.orderId);
+      if (live?.dispatch_photo_data) {
+        setPhotoUrl(live.dispatch_photo_data);
+        onUpdateOrder({ ...order, dispatchPhotoData: live.dispatch_photo_data });
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [order.orderId, photoUrl, order.delivered]);
 
   // Ticking live ETA countdown when approved and not yet delivered
   useEffect(() => {
@@ -67,14 +74,16 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: Di
     setRejected(false);
     try {
       let fileToVerify: File | null = null;
+      let latestPhotoData: string | null = photoUrl;
       if (overrideSample) {
         fileToVerify = await fetchSampleFile(overrideSample, "image/jpeg");
-        const newDataUrl = await fileToDataUrl(fileToVerify);
-        setPhotoUrl(newDataUrl);
+        latestPhotoData = await fileToDataUrl(fileToVerify);
+        setPhotoUrl(latestPhotoData);
       } else if (photoUrl && photoUrl.startsWith("data:")) {
         fileToVerify = dataUrlToFile(photoUrl, "provider-dispatch.jpg");
       } else {
-        fileToVerify = await fetchSampleFile("broken_bearing_demo.jpg", "image/jpeg");
+        onNotify?.("No photo uploaded by provider yet.");
+        return;
       }
 
       const res = await verifyDispatchPhoto(order.match.part_code, fileToVerify);
@@ -83,7 +92,7 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: Di
         ai_confidence: res.confidence,
         ai_reason: res.reason,
       });
-      onUpdateOrder({ ...order, aiVerified: res, dispatchPhotoData: photoUrl });
+      onUpdateOrder({ ...order, aiVerified: res, dispatchPhotoData: latestPhotoData });
     } finally {
       setVerifying(false);
     }
@@ -173,17 +182,19 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: Di
         <div className="grid sm:grid-cols-12 gap-4 items-center">
           <div className="sm:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
             {photoUrl ? (
-              <img
-                src={photoUrl}
-                alt="Pre-dispatch part"
-                className="w-full h-36 object-cover rounded-lg border border-slate-200"
-              />
+              <>
+                <img
+                  src={photoUrl}
+                  alt="Pre-dispatch part"
+                  className="w-full h-36 object-cover rounded-lg border border-slate-200"
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">Provider&apos;s uploaded photo</p>
+              </>
             ) : (
-              <div className="h-36 flex items-center justify-center text-xs text-slate-400">
-                Loading uploaded photo...
+              <div className="h-36 rounded-lg border-2 border-dashed border-slate-200 bg-white flex flex-col items-center justify-center px-3 text-xs text-slate-400">
+                <span>No photo uploaded by provider yet</span>
               </div>
             )}
-            <p className="text-[11px] text-slate-500 mt-1.5">Provider&apos;s live uploaded photo</p>
           </div>
 
           <div className="sm:col-span-7 space-y-3">
@@ -211,8 +222,8 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: Di
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => runAiPhotoCheck()}
-                disabled={verifying}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold border border-blue-200"
+                disabled={verifying || !photoUrl}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold border border-blue-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {verifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
                 {order.aiVerified ? "Re-Run AI Guardrail" : "Run AI Photo Guardrail"}
