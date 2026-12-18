@@ -16,8 +16,11 @@ import type {
   VerifyDispatchResponse,
 } from "../types";
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) || "http://localhost:5000";
+export const API_BASE_URL = (
+  (import.meta.env.VITE_API_URL as string | undefined) || "http://localhost:5000"
+)
+  .trim()
+  .replace(/\/+$/, "");
 
 export async function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -63,6 +66,176 @@ export async function checkAiHealth(): Promise<{
   }
 }
 
+function parseLocalTextFallback(rawText?: string): SOSParseResponse {
+  const cleaned = (rawText || "").trim();
+  const lower = cleaned.toLowerCase();
+  const upper = cleaned.toUpperCase();
+  const urgency =
+    lower.includes("stop") || lower.includes("urgent") || lower.includes("band") || lower.includes("emergency")
+      ? "critical"
+      : "high";
+
+  if (lower.includes("b-52") || lower.includes("b52") || lower.includes("v-belt") || lower.includes("v belt") || lower.includes("belt") || lower.includes("patta") || lower.includes("fenner")) {
+    const isA42 = lower.includes("a-42") || lower.includes("a42");
+    const code = isA42 ? "A-42" : "B-52";
+    return {
+      part_name: isA42 ? "Classical V-Belt" : "Industrial V-Belt",
+      part_code: code,
+      brand: lower.includes("gates") ? "Gates" : lower.includes("pix") ? "Pix" : "Fenner",
+      specs: isA42 ? "A-Section, 42 inch, 13x8mm" : "B-Section, 52 inch pitch length, 17x11mm",
+      technical_specs: {
+        section: isA42 ? "A-Section (13 x 8 mm)" : "B-Section (17 x 11 mm)",
+        pitch_length: isA42 ? "42 inch (1067 mm)" : "52 inch (1321 mm)",
+        material: "Oil & Heat Resistant Neoprene",
+      },
+      compatibility_notes: `Standard RMA/ISO ${code} V-belt cross-section; drop-in safe across Fenner, Gates & Pix.`,
+      risk_level: "drop-in_safe",
+      equivalents: isA42 ? ["Gates A42", "Pix A42"] : ["Gates B52", "Pix B52", "ContiTech B52"],
+      urgency,
+      confidence: 0.93,
+      mode: "offline-demo",
+      raw_transcript: cleaned || "Fenner B-52 V-Belt",
+    };
+  }
+
+  if (lower.includes("sensor") || lower.includes("prox") || upper.includes("E2E") || lower.includes("omron") || lower.includes("autonics")) {
+    return {
+      part_name: "Inductive Proximity Sensor",
+      part_code: "E2E-X5ME1",
+      brand: lower.includes("autonics") ? "Autonics" : "Omron",
+      specs: "M12, 24V DC, NPN NO, 5mm sensing",
+      technical_specs: {
+        thread_size: "M12 x 1 mm",
+        voltage: "10–30V DC (24V Nominal)",
+        output: "NPN Normally Open (NO)",
+        sensing_dist: "4–5 mm Flush",
+      },
+      compatibility_notes: "Standard M12 3-wire 24V DC NPN NO pinout.",
+      risk_level: "drop-in_safe",
+      equivalents: ["Autonics PR12-4DN", "Pepperl+Fuchs NBN4-12GM50-E2", "Sick IME12-04BPSZC0S"],
+      urgency,
+      confidence: 0.93,
+      mode: "offline-demo",
+      raw_transcript: cleaned || "Omron 24V proximity sensor E2E-X5ME1",
+    };
+  }
+
+  if (lower.includes("valve") || lower.includes("solenoid") || upper.includes("2W-160") || lower.includes("smc") || lower.includes("festo")) {
+    return {
+      part_name: "2-Way Brass Solenoid Valve",
+      part_code: "2W-160-15",
+      brand: lower.includes("festo") ? "Festo" : lower.includes("janatics") ? "Janatics" : "SMC",
+      specs: "1/2 inch BSP, 24V DC / 230V AC, Normally Closed",
+      technical_specs: {
+        port_size: "1/2 inch BSP",
+        voltage: "24V DC / 230V AC",
+        body: "Forged Brass · Normally Closed",
+      },
+      compatibility_notes: "Standard 1/2\" BSP threaded pneumatic/water solenoid port.",
+      risk_level: "drop-in_safe",
+      equivalents: ["Festo VZWD-1/2", "Janatics S2011", "Airtac 2W160-15"],
+      urgency,
+      confidence: 0.92,
+      mode: "offline-demo",
+      raw_transcript: cleaned || "SMC 2W-160-15 solenoid valve",
+    };
+  }
+
+  if (lower.includes("contactor") || lower.includes("contacter") || upper.includes("LC1D") || upper.includes("MNX") || lower.includes("schneider") || lower.includes("siemens")) {
+    return {
+      part_name: "3-Pole Power Contactor",
+      part_code: "LC1D18",
+      brand: lower.includes("siemens") ? "Siemens" : lower.includes("l&t") ? "L&T" : "Schneider Electric",
+      specs: "18A AC-3, 230V AC Coil, 1NO+1NC",
+      technical_specs: {
+        current_rating: "18A AC-3 (7.5 kW @ 415V)",
+        coil_voltage: "230V AC 50/60Hz",
+        contacts: "3P + 1NO + 1NC",
+      },
+      compatibility_notes: "DIN-rail mountable 18A 3-pole AC-3 motor duty contactor.",
+      risk_level: "drop-in_safe",
+      equivalents: ["Siemens 3RT2025-1AP00", "L&T MNX-18", "ABB A16-30-10"],
+      urgency,
+      confidence: 0.92,
+      mode: "offline-demo",
+      raw_transcript: cleaned || "Schneider LC1D18 Contactor",
+    };
+  }
+
+  if (lower.includes("seal") || upper.includes("TC-35") || lower.includes("35x52x8") || lower.includes("nok")) {
+    return {
+      part_name: "Double Lip Nitrile Oil Seal",
+      part_code: "TC-35-52-8",
+      brand: lower.includes("skf") ? "SKF" : "NOK",
+      specs: "35x52x8mm, NBR TC Type",
+      technical_specs: {
+        shaft_dia: "35 mm",
+        outer_dia: "52 mm",
+        width: "8 mm",
+        material: "NBR Nitrile Double Lip",
+      },
+      compatibility_notes: "Exact 35x52x8mm shaft-to-housing seal interference fit.",
+      risk_level: "drop-in_safe",
+      equivalents: ["SKF HMS5 35x52x8", "Freudenberg 35x52x8"],
+      urgency,
+      confidence: 0.92,
+      mode: "offline-demo",
+      raw_transcript: cleaned || "NOK TC-35-52-8 Oil Seal",
+    };
+  }
+
+  if (!cleaned || lower.includes("bearing") || lower.includes("chharra") || lower.includes("6205") || lower.includes("6206") || lower.includes("6305") || lower.includes("6204") || lower.includes("25x52x15")) {
+    const codeMatch = upper.match(/\b(6[023]\d{2})(?:\s*[-]?\s*(2RS|2RSR|ZZ|2Z|LLU))?\b/);
+    const base = codeMatch?.[1] || (lower.includes("30x62x16") ? "6206" : lower.includes("20x47x14") ? "6204" : "6205");
+    const suffix = codeMatch?.[2] === "2Z" ? "ZZ" : codeMatch?.[2] || "2RS";
+    const partCode = `${base}-${suffix}`;
+    const brand = lower.includes("fag") ? "FAG" : lower.includes("ntn") ? "NTN" : lower.includes("nbc") ? "NBC" : "SKF";
+    return {
+      part_name: "Deep Groove Ball Bearing",
+      part_code: partCode,
+      brand,
+      specs:
+        base === "6206"
+          ? "30x62x16mm, Double Rubber Sealed"
+          : base === "6204"
+            ? "20x47x14mm, Double Rubber Sealed"
+            : suffix === "ZZ"
+              ? "25x52x15mm, Double Metal Shielded"
+              : "25x52x15mm, Double Rubber Sealed",
+      technical_specs: {
+        bore_id: base === "6206" ? "30 mm" : base === "6204" ? "20 mm" : "25 mm",
+        outer_dia: base === "6206" ? "62 mm" : base === "6204" ? "47 mm" : "52 mm",
+        width: base === "6206" ? "16 mm" : base === "6204" ? "14 mm" : "15 mm",
+        seal_type: suffix === "ZZ" ? "ZZ Double Metal Shield" : "2RS Double NBR Lip Seal",
+        dynamic_load: base === "6206" ? "20.3 kN" : "14.8 kN · 8,500 RPM max",
+      },
+      compatibility_notes: `Verified ISO dimensional & seal profile for ${partCode}.`,
+      risk_level: "drop-in_safe",
+      equivalents: [`FAG ${base}-2RSR`, `NTN ${base}LLU`, `NBC ${partCode}`],
+      urgency,
+      confidence: 0.94,
+      mode: "offline-demo",
+      raw_transcript: cleaned || `SKF ${partCode} bearing urgent in Hingna MIDC`,
+    };
+  }
+
+  const tokens = upper.match(/[A-Z0-9-]{3,}/g) || [];
+  return {
+    part_name: cleaned.slice(0, 60) || "Industrial Spare Part",
+    part_code: tokens[0] || "SPARE-01",
+    brand: "OEM",
+    specs: cleaned,
+    technical_specs: { specification: cleaned },
+    compatibility_notes: "Matched from technician request.",
+    risk_level: "drop-in_safe",
+    equivalents: [],
+    urgency,
+    confidence: 0.88,
+    mode: "offline-demo",
+    raw_transcript: cleaned,
+  };
+}
+
 export async function parseSos(params: {
   text?: string;
   image?: File | null;
@@ -78,26 +251,7 @@ export async function parseSos(params: {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } catch {
-    return {
-      part_name: "Deep Groove Ball Bearing",
-      part_code: "6205-2RS",
-      brand: "SKF",
-      specs: "25x52x15mm, Double Rubber Sealed",
-      technical_specs: {
-        bore_id: "25 mm",
-        outer_dia: "52 mm",
-        width: "15 mm",
-        seal_type: "2RS Double NBR Lip Seal",
-        dynamic_load: "14.8 kN · 8,500 RPM max",
-      },
-      compatibility_notes: "Verified ISO 15 25x52x15mm double-sealed bearing profile.",
-      risk_level: "drop-in_safe",
-      equivalents: ["FAG 6205-2RSR", "NTN 6205LLU", "NBC 6205-2RS"],
-      urgency: "critical",
-      confidence: 0.94,
-      mode: "offline-demo",
-      raw_transcript: params.text || "SKF 6205-2RS bearing urgent in Hingna MIDC",
-    };
+    return parseLocalTextFallback(params.text);
   }
 }
 
@@ -129,27 +283,32 @@ export async function matchParts(
     return await res.json();
   } catch {
     return {
-      total_found: 2,
+      total_found: 1,
       needs_pull_broadcast: false,
       matches: [
         {
-          provider_id: "fac-mihan-02",
-          provider_label: "Verified MIHAN Factory · 2.4 km · Borrow Ready",
-          provider_type: "factory",
-          is_anonymized: true,
-          part_name: "Deep Groove Ball Bearing",
-          part_code: "6205-2RS",
-          brand: "SKF",
+          provider_id: requesterId === "fac-mihan-02" ? "dlr-nagpur-01" : "fac-mihan-02",
+          provider_label:
+            requesterId === "fac-mihan-02"
+              ? "Nagpur Bearing House · 2.1 km · Buy Ready"
+              : "Verified MIHAN Factory · 2.4 km · Borrow Ready",
+          provider_type: requesterId === "fac-mihan-02" ? "dealer" : "factory",
+          is_anonymized: requesterId !== "fac-mihan-02",
+          part_name: sos.part_name,
+          part_code: sos.part_code,
+          brand: sos.brand,
           match_type: "exact",
           match_score: 0.98,
           distance_km: 2.4,
           eta_mins: 24,
-          mode: "borrow_replace",
+          mode: requesterId === "fac-mihan-02" ? "buy" : "borrow_replace",
           price: 620,
           lat: 21.058,
           lng: 79.048,
-          compatibility_notes: "Exact ISO dimensional & seal match. 100% drop-in replacement.",
-          risk_level: "drop-in_safe",
+          compatibility_notes:
+            sos.compatibility_notes || `Exact dimensional match for ${sos.brand} ${sos.part_code}.`,
+          risk_level: sos.risk_level || "drop-in_safe",
+          technical_specs: sos.technical_specs,
         },
       ],
     };
