@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LossTicker } from "../components/LossTicker";
 import { NagpurMap } from "../components/NagpurMap";
 import {
@@ -34,13 +34,17 @@ import type {
   MatchResultItem,
   OfferNotification,
   SOSParseResponse,
+  SosDraft,
 } from "../types";
 
 interface SosPageProps {
   cluster: ClusterZone;
   currentAccount: AccountProfile;
   initialSos?: SOSParseResponse | null;
+  initialSosId?: string | null;
   initialMatches?: MatchResultItem[];
+  draft?: SosDraft | null;
+  onDraftChange?: (draft: SosDraft) => void;
   notifications?: OfferNotification[];
   onAcceptNotification?: (notif: OfferNotification) => void;
   onSelectMatch: (
@@ -56,23 +60,51 @@ export function SosPage({
   cluster,
   currentAccount,
   initialSos = null,
+  initialSosId = null,
   initialMatches = [],
+  draft = null,
+  onDraftChange,
   notifications = [],
   onAcceptNotification,
   onSelectMatch,
   onNotify,
 }: SosPageProps) {
-  const [tab, setTab] = useState<"photo" | "voice" | "text">("text");
-  const [textQuery, setTextQuery] = useState("Line stopped urgent need SKF 6205-2RS bearing");
+  const [tab, setTab] = useState<"photo" | "voice" | "text">(draft?.tab || "text");
+  const [textQuery, setTextQuery] = useState(
+    draft?.textQuery ?? "Line stopped urgent need SKF 6205-2RS bearing"
+  );
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [radiusKm, setRadiusKm] = useState(10);
+  const [radiusKm, setRadiusKm] = useState(draft?.radiusKm ?? 10);
   const [loading, setLoading] = useState(false);
-  const [sosResult, setSosResult] = useState<SOSParseResponse | null>(initialSos);
-  const [matches, setMatches] = useState<MatchResultItem[]>(initialMatches);
-  const [activeSosId, setActiveSosId] = useState<string | null>(null);
-  const [expandedSpecId, setExpandedSpecId] = useState<string | null>(null);
-  const [broadcastData, setBroadcastData] = useState<BroadcastResponse | null>(null);
+  const [sosResult, setSosResult] = useState<SOSParseResponse | null>(draft?.sosResult ?? initialSos);
+  const [matches, setMatches] = useState<MatchResultItem[]>(
+    draft?.matches?.length ? draft.matches : initialMatches
+  );
+  const [activeSosId, setActiveSosId] = useState<string | null>(draft?.activeSosId ?? initialSosId);
+  const [expandedSpecId, setExpandedSpecId] = useState<string | null>(draft?.expandedSpecId ?? null);
+  const [broadcastData, setBroadcastData] = useState<BroadcastResponse | null>(
+    draft?.broadcastData ?? null
+  );
+
+  useEffect(() => {
+    if (initialSos) setSosResult(initialSos);
+    if (initialSosId) setActiveSosId(initialSosId);
+    if (initialMatches.length > 0) setMatches(initialMatches);
+  }, [initialSos, initialSosId, initialMatches]);
+
+  useEffect(() => {
+    onDraftChange?.({
+      tab,
+      textQuery,
+      radiusKm,
+      sosResult,
+      matches,
+      activeSosId,
+      broadcastData,
+      expandedSpecId,
+    });
+  }, [tab, textQuery, radiusKm, sosResult, matches, activeSosId, broadcastData, expandedSpecId]);
   const [recording, setRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<string>("");
@@ -100,6 +132,9 @@ export function SosPage({
       setSosResult(parsed);
       const sosId = await createSosInDb(parsed, currentAccount);
       setActiveSosId(sosId);
+      if (sosId) {
+        onNotify?.(`SOS ${sosId} sent to all other factories (excluding ${currentAccount.name})!`);
+      }
       const matchRes = await matchParts(parsed, coords, radiusKm, currentAccount.id);
       setMatches(matchRes.matches);
     } finally {
@@ -401,6 +436,19 @@ export function SosPage({
                   ))}
                 </div>
               )}
+              {activeSosId && (
+                <div className="mt-2 pt-2 border-t border-blue-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Broadcasted {activeSosId} to every other factory (excluding {currentAccount.name})
+                  </span>
+                  <span className="font-mono text-[11px] text-blue-700 font-semibold">
+                    {notifications.length > 0
+                      ? `${notifications.length} factory response(s) received`
+                      : "Waiting for factory acceptance..."}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -437,7 +485,7 @@ export function SosPage({
                     onClick={() => onAcceptNotification?.(notif)}
                     className="px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
                   >
-                    Accept &amp; Verify
+                    Accept &amp; Start Dispatch →
                   </button>
                 </div>
               ))}
