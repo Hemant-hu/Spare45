@@ -23,6 +23,8 @@ export const SEED_INVENTORY = [
 export const SEED_SOS = [
   {
     sos_id: "SOS-101",
+    requester_id: "fac-hingna-04",
+    requester_name: "Hingna Packaging (Unit #04)",
     cluster: "Hingna MIDC",
     input_text: "Line stopped urgent need SKF 6205-2RS bearing",
     part_name: "Deep Groove Ball Bearing",
@@ -32,6 +34,7 @@ export const SEED_SOS = [
     equivalents: ["FAG 6205-2RSR", "NTN 6205LLU"],
     urgency: "critical",
     status: "open",
+    offers: [],
   },
 ];
 

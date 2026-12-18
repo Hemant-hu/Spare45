@@ -89,5 +89,10 @@ def call_gemini_multimodal(
             return None
         text_out = candidates[0]["content"]["parts"][0].get("text", "")
         return _extract_json_block(text_out)
-    except (urllib.error.URLError, urllib.error.HTTPError, KeyError, IndexError, TimeoutError):
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+        print(f"[Gemini HTTP {exc.code}] {err_body}")
+        return None
+    except (urllib.error.URLError, KeyError, IndexError, TimeoutError) as exc:
+        print(f"[Gemini Error] {exc}")
         return None

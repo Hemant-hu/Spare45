@@ -1,6 +1,9 @@
+from collections import Counter
 import math
 import re
-from typing import List, Tuple
+from typing import Dict, List, Tuple
+
+import numpy as np
 
 from db import fetch_inventory_pool
 from schemas import InventoryPoolItem, MatchRequest, MatchResponse, MatchResultItem
@@ -110,11 +113,59 @@ def _clean_code(code: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", code.upper())
 
 
+def _ngrams(text: str) -> List[str]:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", text.lower())
+    words = [w for w in cleaned.split() if len(w) >= 2]
+    grams = list(words)
+    compact = "".join(words)
+    for n in (3, 4):
+        for i in range(max(0, len(compact) - n + 1)):
+            grams.append(compact[i : i + n])
+    return grams
+
+
+def _tfidf_cosine_scores(query_text: str, doc_texts: List[str]) -> List[float]:
+    """Computes TF-IDF + char n-gram cosine similarity across the inventory pool."""
+    if not doc_texts or not query_text.strip():
+        return [0.0] * len(doc_texts)
+
+    all_docs = [_ngrams(query_text)] + [_ngrams(d) for d in doc_texts]
+    vocab: Dict[str, int] = {}
+    df: Counter = Counter()
+    for tokens in all_docs:
+        for t in set(tokens):
+            if t not in vocab:
+                vocab[t] = len(vocab)
+            df[t] += 1
+
+    if not vocab:
+        return [0.0] * len(doc_texts)
+
+    n_docs = len(all_docs)
+    idf = np.array([math.log((1 + n_docs) / (1 + df[t])) + 1.0 for t in vocab], dtype=np.float32)
+
+    def to_vec(tokens: List[str]) -> np.ndarray:
+        vec = np.zeros(len(vocab), dtype=np.float32)
+        counts = Counter(tokens)
+        for t, c in counts.items():
+            vec[vocab[t]] = (1.0 + math.log(c)) * idf[vocab[t]]
+        norm = float(np.linalg.norm(vec))
+        return vec / norm if norm > 0 else vec
+
+    q_vec = to_vec(all_docs[0])
+    scores: List[float] = []
+    for d_tokens in all_docs[1:]:
+        d_vec = to_vec(d_tokens)
+        scores.append(float(np.dot(q_vec, d_vec)))
+    return scores
+
+
 def _compute_spec_match(
     req_code: str,
     req_name: str,
     req_equivalents: List[str],
     item: InventoryPoolItem,
+    semantic_sim: float = 0.0,
 ) -> Tuple[str, float]:
     c_req = _clean_code(req_code)
     c_item = _clean_code(item.part_code)
@@ -134,18 +185,15 @@ def _compute_spec_match(
         if c_eq and (c_eq in c_full_item or c_item in c_eq or c_eq == c_item):
             return "equivalent", 0.94
 
-    # 3. Same base bearing number (e.g., 6205-2RS vs 6205-ZZ) or token overlap
+    # 3. Same base bearing number (e.g., 6205-2RS vs 6205-ZZ)
     base_req = re.findall(r"\d{4}", c_req)
     base_item = re.findall(r"\d{4}", c_item)
     if base_req and base_item and base_req[0] == base_item[0]:
         return "equivalent", 0.85
 
-    req_tokens = set(re.findall(r"[a-z0-9]+", req_name.lower()))
-    item_tokens = set(re.findall(r"[a-z0-9]+", item.part_name.lower()))
-    if req_tokens and item_tokens:
-        overlap = len(req_tokens & item_tokens) / max(len(req_tokens), 1)
-        if overlap >= 0.5:
-            return "fuzzy", round(0.65 + 0.2 * overlap, 2)
+    # 4. Hybrid TF-IDF + char n-gram semantic similarity (catches typos & missing codes)
+    if semantic_sim >= 0.28:
+        return "fuzzy", round(min(0.89, 0.55 + semantic_sim * 0.45), 2)
 
     return "none", 0.0
 
@@ -159,18 +207,23 @@ def match_inventory(req: MatchRequest) -> MatchResponse:
     sos = req.sos_specs or {}
     req_code = str(sos.get("part_code", "")).strip()
     req_name = str(sos.get("part_name", "")).strip()
+    req_specs = str(sos.get("specs", "")).strip()
     req_equivs = [str(e) for e in sos.get("equivalents", [])]
+
+    query_text = f"{req_name} {req_code} {req_specs} {' '.join(req_equivs)}"
+    doc_texts = [f"{it.part_name} {it.part_code} {it.brand}" for it in pool]
+    sem_scores = _tfidf_cosine_scores(query_text, doc_texts)
 
     results: List[Tuple[float, MatchResultItem]] = []
 
-    for item in pool:
+    for item, sem_sim in zip(pool, sem_scores):
         if item.qty <= 0:
             continue
         dist_km = haversine_km(req.requester_lat, req.requester_lng, item.lat, item.lng)
         if dist_km > req.radius_km:
             continue
 
-        match_type, spec_score = _compute_spec_match(req_code, req_name, req_equivs, item)
+        match_type, spec_score = _compute_spec_match(req_code, req_name, req_equivs, item, sem_sim)
         if spec_score == 0.0:
             continue
 

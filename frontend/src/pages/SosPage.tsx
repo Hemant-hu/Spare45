@@ -10,19 +10,37 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { NagpurMap } from "../components/NagpurMap";
 import { createSosInDb, matchParts, parseSos } from "../lib/api";
-import type { ClusterZone, MatchResultItem, SOSParseResponse } from "../types";
+import type {
+  AccountProfile,
+  ClusterZone,
+  LiveOffer,
+  MatchResultItem,
+  OfferNotification,
+  SOSParseResponse,
+} from "../types";
 
 interface SosPageProps {
   cluster: ClusterZone;
+  currentAccount: AccountProfile;
   initialSos?: SOSParseResponse | null;
   initialMatches?: MatchResultItem[];
-  onSelectMatch: (sos: SOSParseResponse, match: MatchResultItem) => void;
+  notifications?: OfferNotification[];
+  onAcceptNotification?: (notif: OfferNotification) => void;
+  onSelectMatch: (sos: SOSParseResponse, match: MatchResultItem, existingOffer?: LiveOffer, sosId?: string | null) => void;
 }
 
-export function SosPage({ cluster, initialSos = null, initialMatches = [], onSelectMatch }: SosPageProps) {
+export function SosPage({
+  cluster,
+  currentAccount,
+  initialSos = null,
+  initialMatches = [],
+  notifications = [],
+  onAcceptNotification,
+  onSelectMatch,
+}: SosPageProps) {
   const [tab, setTab] = useState<"photo" | "voice" | "text">("text");
   const [textQuery, setTextQuery] = useState("Line stopped urgent need SKF 6205-2RS bearing");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -30,23 +48,32 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
   const [loading, setLoading] = useState(false);
   const [sosResult, setSosResult] = useState<SOSParseResponse | null>(initialSos);
   const [matches, setMatches] = useState<MatchResultItem[]>(initialMatches);
+  const [activeSosId, setActiveSosId] = useState<string | null>(null);
   const [broadcastSent, setBroadcastSent] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<string>("");
+  const [liveTranscript, setLiveTranscript] = useState<string>("");
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const transcriptRef = useRef<string>("");
+  const chunksRef = useRef<BlobPart[]>([]);
 
-  const coords = cluster.includes("MIHAN")
-    ? { lat: 21.055, lng: 79.045 }
-    : { lat: 21.1167, lng: 78.9833 };
+  const coords = { lat: currentAccount.lat, lng: currentAccount.lng };
 
-  async function handleSearch(overrideText?: string) {
+  async function handleSearch(overrideText?: string, overrideAudio?: Blob | null) {
     setLoading(true);
     setBroadcastSent(false);
     try {
+      const textToSend = overrideText ?? (tab === "text" ? textQuery : tab === "voice" ? transcriptRef.current || undefined : undefined);
       const parsed = await parseSos({
-        text: overrideText ?? (tab === "text" ? textQuery : undefined),
+        text: textToSend,
         image: tab === "photo" ? photoFile : null,
+        audio: overrideAudio ?? (tab === "voice" ? audioBlob : null),
       });
       setSosResult(parsed);
-      createSosInDb(parsed, cluster);
+      const sosId = await createSosInDb(parsed, currentAccount);
+      setActiveSosId(sosId);
       const matchRes = await matchParts(parsed, coords, radiusKm);
       setMatches(matchRes.matches);
     } finally {
@@ -54,15 +81,72 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
     }
   }
 
-  function handleVoiceDemo() {
-    setRecording(true);
-    setTimeout(() => {
+  async function handleToggleRecording() {
+    if (recording && mediaRecorderRef.current) {
+      recognitionRef.current?.stop?.();
+      mediaRecorderRef.current.stop();
       setRecording(false);
-      setTab("text");
-      const demoVoice = "Line band hai, SKF 6205 bearing chahiye urgent Hingna MIDC";
-      setTextQuery(demoVoice);
-      handleSearch(demoVoice);
-    }, 900);
+      setVoiceStatus("Processing voice note...");
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceStatus("Microphone not supported in this browser. Use Demo Voice Note below.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      transcriptRef.current = "";
+      setLiveTranscript("");
+
+      // Start browser SpeechRecognition in parallel for instant accurate transcript
+      const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRec) {
+        const rec = new SpeechRec();
+        rec.lang = "en-IN";
+        rec.interimResults = true;
+        rec.continuous = true;
+        rec.onresult = (ev: any) => {
+          let full = "";
+          for (let i = 0; i < ev.results.length; i++) {
+            full += ev.results[i][0].transcript + " ";
+          }
+          transcriptRef.current = full.trim();
+          setLiveTranscript(transcriptRef.current);
+        };
+        rec.onerror = () => {};
+        rec.start();
+        recognitionRef.current = rec;
+      }
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        setAudioBlob(blob);
+        const spoken = transcriptRef.current;
+        setVoiceStatus(spoken ? `Heard: "${spoken}"` : "Voice note recorded! Searching...");
+        handleSearch(spoken || undefined, blob);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setVoiceStatus("Listening... Speak clearly, then tap mic again to stop");
+    } catch {
+      setVoiceStatus("Microphone access denied. Use Demo Voice Note below.");
+    }
+  }
+
+  function handleVoiceDemo() {
+    setVoiceStatus("Simulated Hindi voice note...");
+    const demoVoice = "Line band hai, SKF 6205 bearing chahiye urgent Hingna MIDC";
+    setTextQuery(demoVoice);
+    handleSearch(demoVoice);
   }
 
   return (
@@ -138,7 +222,8 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
             {tab === "voice" && (
               <div className="border border-slate-200 rounded-xl p-6 text-center bg-slate-50 space-y-3">
                 <button
-                  onClick={handleVoiceDemo}
+                  type="button"
+                  onClick={handleToggleRecording}
                   className={`w-16 h-16 rounded-full mx-auto flex items-center justify-center text-white shadow-md transition ${
                     recording ? "bg-red-500 animate-pulse" : "bg-[#F97316] hover:bg-orange-600"
                   }`}
@@ -146,8 +231,20 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
                   <Mic className="w-7 h-7" />
                 </button>
                 <p className="text-sm font-semibold text-slate-700">
-                  {recording ? "Listening... (Hindi / Marathi / English)" : "Tap to simulate shop-floor voice note"}
+                  {voiceStatus || "Tap mic to record (Hindi / Marathi / English)"}
                 </p>
+                {liveTranscript && (
+                  <p className="text-xs italic text-[#2563EB] bg-blue-50 rounded-lg px-3 py-1.5">
+                    &ldquo;{liveTranscript}&rdquo;
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={handleVoiceDemo}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700"
+                >
+                  Demo: Hindi Voice Note
+                </button>
               </div>
             )}
 
@@ -215,6 +312,11 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
               <div className="text-base font-bold text-[#0F172A]">
                 {sosResult.brand} {sosResult.part_code} — {sosResult.part_name}
               </div>
+              {sosResult.raw_transcript && (
+                <div className="text-xs italic text-slate-600">
+                  Heard: &ldquo;{sosResult.raw_transcript}&rdquo;
+                </div>
+              )}
               <div className="text-xs text-slate-600">{sosResult.specs}</div>
               {sosResult.equivalents.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -232,12 +334,52 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
             </div>
           )}
 
+          {/* Live Replies from Other Accounts (persisted via DB notifications) */}
+          {notifications.length > 0 && (
+            <div className="space-y-2.5">
+              <h2 className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                Live Provider Replies ({notifications.length})
+              </h2>
+              {notifications.map((notif) => (
+                <div
+                  key={notif.id}
+                  className="bg-emerald-50/70 rounded-2xl border-2 border-emerald-300 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="text-sm font-extrabold text-emerald-950">
+                      {notif.offer.provider_label} confirmed: &ldquo;Yes, I have this!&rdquo;
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-800">
+                      <span className="font-mono font-bold">
+                        {notif.brand} {notif.part_code} ({notif.sos_id})
+                      </span>
+                      <span>
+                        ·{" "}
+                        {notif.offer.mode === "borrow_replace"
+                          ? "Borrow & Auto-Replace"
+                          : `Buy ₹${notif.offer.price}`}
+                      </span>
+                      <span>· ~{notif.offer.eta_mins} mins</span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onAcceptNotification?.(notif)}
+                    className="px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+                  >
+                    Accept &amp; Verify
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Match Results */}
           {sosResult && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#0F172A]">
-                  Nearby Matches ({matches.length})
+                  Nearby Matches ({matches.length}) {activeSosId ? `· ${activeSosId}` : ""}
                 </h2>
                 <span className="text-xs text-slate-500">Sorted by spec match &amp; ETA</span>
               </div>
@@ -281,7 +423,7 @@ export function SosPage({ cluster, initialSos = null, initialMatches = [], onSel
                   </div>
 
                   <button
-                    onClick={() => onSelectMatch(sosResult, m)}
+                    onClick={() => onSelectMatch(sosResult, m, undefined, activeSosId)}
                     className="px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition"
                   >
                     Request &amp; Verify

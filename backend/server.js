@@ -103,6 +103,8 @@ app.post("/api/sos", async (req, res) => {
   const sosId = `SOS-${Math.floor(200 + Math.random() * 799)}`;
   const doc = {
     sos_id: sosId,
+    requester_id: req.body.requester_id || "fac-hingna-04",
+    requester_name: req.body.requester_name || "Hingna Packaging (Unit #04)",
     cluster: req.body.cluster || "Hingna MIDC",
     input_text: req.body.input_text || "",
     part_name: req.body.part_name || "Spare Part",
@@ -112,6 +114,7 @@ app.post("/api/sos", async (req, res) => {
     equivalents: req.body.equivalents || [],
     urgency: req.body.urgency || "high",
     status: "open",
+    offers: [],
   };
 
   if (mongoConnected) {
@@ -123,16 +126,144 @@ app.post("/api/sos", async (req, res) => {
   res.json({ sos_id: sosId });
 });
 
-app.get("/api/sos/inbox", async (_req, res) => {
+app.get("/api/sos/inbox", async (req, res) => {
+  const viewerId = req.query.viewer_id ? String(req.query.viewer_id) : "";
   if (mongoConnected) {
-    const rows = await SOSRequest.find().sort({ createdAt: -1 }).limit(20).lean();
+    const query = viewerId
+      ? {
+          requester_id: { $ne: viewerId },
+          status: "open",
+          "offers.provider_id": { $ne: viewerId },
+        }
+      : { status: "open" };
+    const rows = await SOSRequest.find(query).sort({ createdAt: -1 }).limit(20).lean();
     return res.json({
       requests: rows.map((r) => ({ ...r, id: r.sos_id })),
     });
   }
-  return res.json({
-    requests: memStore.sos.map((r) => ({ ...r, id: r.sos_id })),
+  const filtered = memStore.sos.filter((r) => {
+    if (r.status !== "open") return false;
+    if (!viewerId) return true;
+    const alreadyOffered = (r.offers || []).some((o) => o.provider_id === viewerId);
+    return r.requester_id !== viewerId && !alreadyOffered;
   });
+  return res.json({
+    requests: filtered.map((r) => ({ ...r, id: r.sos_id })),
+  });
+});
+
+app.post("/api/sos/:sosId/respond", async (req, res) => {
+  const { sosId } = req.params;
+  const orderId = `ORD-${Math.floor(105 + Math.random() * 894)}`;
+  const rdcNumber = `RDC-2026-${Math.floor(100 + Math.random() * 899)}`;
+  const gatePassOtp = String(Math.floor(1000 + Math.random() * 8999));
+
+  const offer = {
+    provider_id: req.body.provider_id || "fac-mihan-02",
+    provider_label: req.body.provider_label || "MIHAN Pharma (Unit #02)",
+    cluster: req.body.cluster || "MIHAN",
+    mode: req.body.mode || "borrow_replace",
+    price: Number(req.body.price ?? 650),
+    part_code: req.body.part_code || "6205-2RS",
+    brand: req.body.brand || "SKF",
+    distance_km: Number(req.body.distance_km ?? 2.4),
+    eta_mins: Number(req.body.eta_mins ?? 26),
+    order_id: orderId,
+    gate_pass_otp: gatePassOtp,
+  };
+
+  const orderDoc = {
+    order_id: orderId,
+    sos_id: sosId,
+    provider_id: offer.provider_id,
+    provider_label: offer.provider_label,
+    part_code: offer.part_code,
+    brand: offer.brand,
+    mode: offer.mode,
+    price: offer.price,
+    distance_km: offer.distance_km,
+    eta_mins: offer.eta_mins,
+    rdc_number: rdcNumber,
+    gate_pass_otp: gatePassOtp,
+    runner_name: "Ramesh K.",
+    approved: false,
+    delivered: false,
+  };
+
+  if (mongoConnected) {
+    const sos = await SOSRequest.findOne({ sos_id: sosId });
+    if (!sos) return res.status(404).json({ detail: "SOS not found." });
+    sos.offers.push(offer);
+    await sos.save();
+    await DispatchOrder.create(orderDoc);
+  } else {
+    const idx = memStore.sos.findIndex((s) => s.sos_id === sosId);
+    if (idx === -1) return res.status(404).json({ detail: "SOS not found." });
+    memStore.sos[idx].offers = memStore.sos[idx].offers || [];
+    memStore.sos[idx].offers.push(offer);
+    memStore.orders.push(orderDoc);
+  }
+
+  return res.json({ offer, order: { ...orderDoc, id: orderId } });
+});
+
+app.get("/api/sos/:sosId/offers", async (req, res) => {
+  const { sosId } = req.params;
+  if (mongoConnected) {
+    const sos = await SOSRequest.findOne({ sos_id: sosId }).lean();
+    if (!sos) return res.status(404).json({ detail: "SOS not found." });
+    return res.json({ sos_id: sosId, offers: sos.offers || [] });
+  }
+  const sos = memStore.sos.find((s) => s.sos_id === sosId);
+  if (!sos) return res.status(404).json({ detail: "SOS not found." });
+  return res.json({ sos_id: sosId, offers: sos.offers || [] });
+});
+
+app.get("/api/notifications", async (req, res) => {
+  const viewerId = req.query.viewer_id ? String(req.query.viewer_id) : "";
+  if (!viewerId) return res.json({ notifications: [] });
+
+  const sosList = mongoConnected
+    ? await SOSRequest.find({ requester_id: viewerId, status: "open" })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean()
+    : memStore.sos.filter((s) => s.requester_id === viewerId && s.status === "open");
+
+  const notifications = [];
+  for (const sos of sosList) {
+    for (const offer of sos.offers || []) {
+      notifications.push({
+        id: `${sos.sos_id}-${offer.order_id || offer.provider_id}`,
+        sos_id: sos.sos_id,
+        part_name: sos.part_name,
+        part_code: offer.part_code || sos.part_code,
+        brand: offer.brand || sos.brand,
+        specs: sos.specs || "",
+        equivalents: sos.equivalents || [],
+        urgency: sos.urgency || "high",
+        offer,
+      });
+    }
+  }
+  return res.json({ notifications });
+});
+
+app.post("/api/sos/:sosId/accept", async (req, res) => {
+  const { sosId } = req.params;
+  if (mongoConnected) {
+    const updated = await SOSRequest.findOneAndUpdate(
+      { sos_id: sosId },
+      { $set: { status: "accepted" } },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ detail: "SOS not found." });
+    return res.json({ sos_id: sosId, status: "accepted" });
+  }
+  const idx = memStore.sos.findIndex((s) => s.sos_id === sosId);
+  if (idx === -1) return res.status(404).json({ detail: "SOS not found." });
+  memStore.sos[idx].status = "accepted";
+  return res.json({ sos_id: sosId, status: "accepted" });
 });
 
 // --- Dispatch Orders (MongoDB) ---
@@ -168,6 +299,18 @@ app.post("/api/orders", async (req, res) => {
   res.json({ ...doc, id: orderId });
 });
 
+app.get("/api/orders/:orderId", async (req, res) => {
+  const { orderId } = req.params;
+  if (mongoConnected) {
+    const order = await DispatchOrder.findOne({ order_id: orderId }).lean();
+    if (!order) return res.status(404).json({ detail: "Order not found." });
+    return res.json({ ...order, id: order.order_id });
+  }
+  const order = memStore.orders.find((o) => o.order_id === orderId);
+  if (!order) return res.status(404).json({ detail: "Order not found." });
+  return res.json({ ...order, id: orderId });
+});
+
 app.patch("/api/orders/:orderId", async (req, res) => {
   const { orderId } = req.params;
   const patch = {};
@@ -186,13 +329,44 @@ app.patch("/api/orders/:orderId", async (req, res) => {
       { new: true }
     ).lean();
     if (!updated) return res.status(404).json({ detail: "Order not found." });
+    if (patch.delivered && updated.sos_id) {
+      await SOSRequest.updateOne({ sos_id: updated.sos_id }, { $set: { status: "delivered" } });
+    }
     return res.json({ ...updated, id: updated.order_id });
   }
 
   const idx = memStore.orders.findIndex((o) => o.order_id === orderId);
   if (idx === -1) return res.status(404).json({ detail: "Order not found." });
   memStore.orders[idx] = { ...memStore.orders[idx], ...patch };
+  if (patch.delivered && memStore.orders[idx].sos_id) {
+    const sIdx = memStore.sos.findIndex((s) => s.sos_id === memStore.orders[idx].sos_id);
+    if (sIdx !== -1) memStore.sos[sIdx].status = "delivered";
+  }
   return res.json({ ...memStore.orders[idx], id: orderId });
+});
+
+// --- Account History (Requester & Provider) ---
+app.get("/api/history", async (req, res) => {
+  const accountId = req.query.account_id ? String(req.query.account_id) : "fac-hingna-04";
+
+  const sosRows = mongoConnected
+    ? await SOSRequest.find({ requester_id: accountId }).sort({ createdAt: -1 }).lean()
+    : memStore.sos.filter((s) => s.requester_id === accountId);
+
+  const allOrders = mongoConnected
+    ? await DispatchOrder.find().sort({ createdAt: -1 }).lean()
+    : [...memStore.orders].reverse();
+
+  const sosIds = new Set(sosRows.map((s) => s.sos_id));
+  const requesterOrders = allOrders.filter((o) => (o.sos_id && sosIds.has(o.sos_id)) || (!o.sos_id && accountId === "fac-hingna-04"));
+  const providerOrders = allOrders.filter((o) => o.provider_id === accountId);
+
+  return res.json({
+    account_id: accountId,
+    requester_sos: sosRows.map((s) => ({ ...s, id: s.sos_id })),
+    requester_orders: requesterOrders.map((o) => ({ ...o, id: o.order_id })),
+    provider_orders: providerOrders.map((o) => ({ ...o, id: o.order_id })),
+  });
 });
 
 // --- Dashboard Stats (MongoDB) ---

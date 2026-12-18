@@ -1,6 +1,118 @@
-export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "dashboard";
+export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard";
 export type RoleMode = "requester" | "provider";
 export type ClusterZone = "Hingna MIDC, Nagpur" | "MIHAN SEZ, Nagpur";
+
+export interface AccountProfile {
+  id: string;
+  name: string;
+  shortCode: string;
+  cluster: ClusterZone;
+  lat: number;
+  lng: number;
+}
+
+export const ACCOUNTS: AccountProfile[] = [
+  {
+    id: "fac-hingna-04",
+    name: "Hingna Packaging (Unit #04)",
+    shortCode: "HN",
+    cluster: "Hingna MIDC, Nagpur",
+    lat: 21.1167,
+    lng: 78.9833,
+  },
+  {
+    id: "fac-mihan-02",
+    name: "MIHAN Pharma (Unit #02)",
+    shortCode: "MH",
+    cluster: "MIHAN SEZ, Nagpur",
+    lat: 21.058,
+    lng: 79.048,
+  },
+  {
+    id: "dlr-nagpur-01",
+    name: "Nagpur Bearing House",
+    shortCode: "NB",
+    cluster: "Hingna MIDC, Nagpur",
+    lat: 21.1325,
+    lng: 79.002,
+  },
+];
+
+export interface LiveOffer {
+  provider_id: string;
+  provider_label: string;
+  cluster: string;
+  mode: "borrow_replace" | "buy";
+  price: number;
+  part_code: string;
+  brand: string;
+  distance_km: number;
+  eta_mins: number;
+  order_id: string;
+  gate_pass_otp: string;
+}
+
+export interface InboxSosItem {
+  id: string;
+  requester_id?: string;
+  requester_name?: string;
+  part_name: string;
+  part_code: string;
+  brand: string;
+  cluster: string;
+  urgency: string;
+  offers?: LiveOffer[];
+}
+
+export interface OfferNotification {
+  id: string;
+  sos_id: string;
+  part_name: string;
+  part_code: string;
+  brand: string;
+  specs: string;
+  equivalents: string[];
+  urgency: string;
+  offer: LiveOffer;
+}
+
+export interface HistoryOrderItem {
+  id: string;
+  sos_id?: string | null;
+  provider_id: string;
+  provider_label: string;
+  part_code: string;
+  brand: string;
+  mode: "borrow_replace" | "buy";
+  price: number;
+  distance_km: number;
+  eta_mins: number;
+  rdc_number: string;
+  gate_pass_otp: string;
+  runner_name: string;
+  approved: boolean;
+  delivered: boolean;
+  createdAt?: string;
+}
+
+export interface HistorySosItem {
+  id: string;
+  cluster: string;
+  part_name: string;
+  part_code: string;
+  brand: string;
+  urgency: string;
+  status: string;
+  offers?: LiveOffer[];
+  createdAt?: string;
+}
+
+export interface AccountHistoryResponse {
+  account_id: string;
+  requester_sos: HistorySosItem[];
+  requester_orders: HistoryOrderItem[];
+  provider_orders: HistoryOrderItem[];
+}
 
 export interface IngestedPartItem {
   raw_text: string;

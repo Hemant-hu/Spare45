@@ -27,6 +27,12 @@ KNOWN_PARTS: Dict[str, dict] = {
         "specs": "25x62x17mm, Heavy Duty Sealed",
         "equivalents": ["FAG 6305-2RSR", "NTN 6305LLU"],
     },
+    "6204-2RS": {
+        "part_name": "Deep Groove Ball Bearing",
+        "brand": "SKF",
+        "specs": "20x47x14mm, Double Rubber Sealed",
+        "equivalents": ["FAG 6204-2RSR", "NTN 6204LLU", "NBC 6204-2RS"],
+    },
     "B-52": {
         "part_name": "Industrial V-Belt",
         "brand": "Fenner",
@@ -57,6 +63,32 @@ KNOWN_PARTS: Dict[str, dict] = {
         "specs": "18A AC-3, 230V AC Coil, 1NO+1NC",
         "equivalents": ["Siemens 3RT2025-1AP00", "L&T MNX-18", "ABB A16-30-10"],
     },
+    "TC-35-52-8": {
+        "part_name": "Double Lip Nitrile Oil Seal",
+        "brand": "NOK",
+        "specs": "35x52x8mm, NBR TC Type",
+        "equivalents": ["SKF HMS5 35x52x8", "Freudenberg 35x52x8"],
+    },
+}
+
+DIMENSION_TO_CODE: Dict[str, str] = {
+    "25x52x15": "6205-2RS",
+    "30x62x16": "6206-2RS",
+    "25x62x17": "6305-2RS",
+    "20x47x14": "6204-2RS",
+    "35x52x8": "TC-35-52-8",
+}
+
+SHOP_FLOOR_SYNONYMS: Dict[str, str] = {
+    "patta": "v-belt",
+    "chharra": "bearing",
+    "chhara": "bearing",
+    "goli": "bearing",
+    "baering": "bearing",
+    "brg": "bearing",
+    "solinoid": "solenoid",
+    "contacter": "contactor",
+    "prox": "proximity sensor",
 }
 
 BRAND_ALIASES = {
@@ -100,11 +132,24 @@ def detect_condition(text: str) -> str:
 
 def normalize_part_text(raw_text: str) -> Tuple[str, str, str, str, List[str]]:
     """
-    Turns messy shop-floor text (e.g. 'brg 6205 rs skf', 'v belt b52', '24v sensor')
+    Turns messy shop-floor text (e.g. 'brg 6205 rs skf', '25x52x15 bearing', 'patta b52')
     into (part_name, part_code, brand, specs, equivalents).
     """
     cleaned = raw_text.strip()
-    upper = cleaned.upper()
+    lower_expanded = cleaned.lower()
+    for slang, canonical in SHOP_FLOOR_SYNONYMS.items():
+        lower_expanded = re.sub(rf"\b{re.escape(slang)}\b", canonical, lower_expanded)
+    upper = lower_expanded.upper()
+
+    # 0. Dimensional lookup (e.g., 25x52x15 or 25*52*15)
+    dim_match = re.search(r"\b(\d{2})\s*[xX\*]\s*(\d{2})\s*[xX\*]\s*(\d{1,2})\b", cleaned)
+    if dim_match:
+        dim_key = f"{dim_match.group(1)}x{dim_match.group(2)}x{dim_match.group(3)}"
+        if dim_key in DIMENSION_TO_CODE:
+            code = DIMENSION_TO_CODE[dim_key]
+            meta = KNOWN_PARTS[code]
+            brand = detect_brand(cleaned, meta["brand"])
+            return (meta["part_name"], code, brand, meta["specs"], meta["equivalents"])
 
     # 1. Bearing patterns (e.g. 6205, 6205-2RS, 6205 ZZ, 6205rs)
     brg_match = re.search(r"\b(6[023]\d{2})\s*[-]?\s*(2RS|2RSR|RS|ZZ|2Z|LLU)?\b", upper)
@@ -141,22 +186,28 @@ def normalize_part_text(raw_text: str) -> Tuple[str, str, str, str, List[str]]:
         )
 
     # 3. Proximity sensor
-    if "sensor" in cleaned.lower() or "proximity" in cleaned.lower() or "E2E" in upper or "PR12" in upper:
+    if "sensor" in lower_expanded or "proximity" in lower_expanded or "E2E" in upper or "PR12" in upper:
         meta = KNOWN_PARTS["E2E-X5ME1"]
         brand = detect_brand(cleaned, meta["brand"])
         return (meta["part_name"], "E2E-X5ME1", brand, meta["specs"], meta["equivalents"])
 
     # 4. Solenoid valve
-    if "valve" in cleaned.lower() or "solenoid" in cleaned.lower() or "2W-160" in upper:
+    if "valve" in lower_expanded or "solenoid" in lower_expanded or "2W-160" in upper:
         meta = KNOWN_PARTS["2W-160-15"]
         brand = detect_brand(cleaned, meta["brand"])
         return (meta["part_name"], "2W-160-15", brand, meta["specs"], meta["equivalents"])
 
     # 5. Contactor
-    if "contactor" in cleaned.lower() or "LC1D" in upper or "MNX" in upper:
+    if "contactor" in lower_expanded or "LC1D" in upper or "MNX" in upper:
         meta = KNOWN_PARTS["LC1D18"]
         brand = detect_brand(cleaned, meta["brand"])
         return (meta["part_name"], "LC1D18", brand, meta["specs"], meta["equivalents"])
+
+    # 6. Oil Seal
+    if "oil seal" in lower_expanded or "TC-35" in upper:
+        meta = KNOWN_PARTS["TC-35-52-8"]
+        brand = detect_brand(cleaned, meta["brand"])
+        return (meta["part_name"], "TC-35-52-8", brand, meta["specs"], meta["equivalents"])
 
     # Generic fallback
     brand = detect_brand(cleaned, "Generic")
