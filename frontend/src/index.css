@@ -10,3 +10,9 @@
     background-size: 20px 20px;
   }
 }
+
+@media print {
+  header, nav, .print\:hidden {
+    display: none !important;
+  }
+}

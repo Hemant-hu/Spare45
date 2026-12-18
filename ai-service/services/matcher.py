@@ -7,7 +7,7 @@ import numpy as np
 
 from db import fetch_inventory_pool
 from schemas import InventoryPoolItem, MatchRequest, MatchResponse, MatchResultItem
-from services.normalizer import KNOWN_PARTS
+from services.normalizer import KNOWN_PARTS, get_equivalence_proof, get_technical_specs
 
 # Pre-seeded Nagpur (Hingna MIDC & MIHAN) pool used when inventory_pool is omitted
 DEFAULT_NAGPUR_POOL: List[InventoryPoolItem] = [
@@ -219,6 +219,9 @@ def match_inventory(req: MatchRequest) -> MatchResponse:
     for item, sem_sim in zip(pool, sem_scores):
         if item.qty <= 0:
             continue
+        # Part 1 Fix: Never return inventory owned by the requesting factory
+        if req.requester_id and item.provider_id == req.requester_id:
+            continue
         dist_km = haversine_km(req.requester_lat, req.requester_lng, item.lat, item.lng)
         if dist_km > req.radius_km:
             continue
@@ -231,6 +234,18 @@ def match_inventory(req: MatchRequest) -> MatchResponse:
         eta_mins = max(15, min(45, int(round(12 + dist_km * 3.5))))
         mode = "borrow_replace" if (item.provider_type == "factory" and item.allow_borrow) else "buy"
 
+        # True Blind Private Index anonymization for peer factories until accepted
+        is_anon = bool(req.anonymize_factories and item.provider_type == "factory")
+        if is_anon:
+            cluster_tag = "MIHAN" if "mihan" in item.provider_id.lower() or "mihan" in item.provider_name.lower() else "MIDC"
+            ready_tag = "Borrow Ready" if mode == "borrow_replace" else "Verified Stock"
+            display_label = f"Verified {cluster_tag} Factory · {dist_km} km · {ready_tag}"
+        else:
+            display_label = item.provider_name
+
+        compat_notes, risk_level = get_equivalence_proof(req_code, item.part_code, item.brand, match_type)
+        tech_specs = get_technical_specs(item.part_code, item.part_name)
+
         # Composite ranking: 65% spec match + 25% proximity + 10% trust
         proximity_score = max(0.0, 1.0 - (dist_km / max(req.radius_km, 1.0)))
         trust_norm = item.trust_score / 5.0
@@ -241,8 +256,9 @@ def match_inventory(req: MatchRequest) -> MatchResponse:
                 rank_score,
                 MatchResultItem(
                     provider_id=item.provider_id,
-                    provider_label=item.provider_name,
+                    provider_label=display_label,
                     provider_type=item.provider_type,
+                    is_anonymized=is_anon,
                     part_name=item.part_name,
                     part_code=item.part_code,
                     brand=item.brand,
@@ -254,6 +270,9 @@ def match_inventory(req: MatchRequest) -> MatchResponse:
                     price=item.price,
                     lat=item.lat,
                     lng=item.lng,
+                    technical_specs=tech_specs,
+                    compatibility_notes=compat_notes,
+                    risk_level=risk_level,
                 ),
             )
         )

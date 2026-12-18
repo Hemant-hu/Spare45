@@ -7,18 +7,42 @@ KNOWN_PARTS: Dict[str, dict] = {
         "part_name": "Deep Groove Ball Bearing",
         "brand": "SKF",
         "specs": "25x52x15mm, Double Rubber Sealed",
+        "hsn": "84821011",
+        "technical_specs": {
+            "bore_id": "25 mm",
+            "outer_dia": "52 mm",
+            "width": "15 mm",
+            "seal_type": "2RS / 2RSR / LLU (Double NBR Lip Seal)",
+            "dynamic_load": "14.8 kN · 8,500 RPM max",
+        },
         "equivalents": ["FAG 6205-2RSR", "NTN 6205LLU", "NBC 6205-2RS", "NSK 6205DDU"],
     },
     "6205-ZZ": {
         "part_name": "Deep Groove Ball Bearing",
         "brand": "SKF",
         "specs": "25x52x15mm, Double Metal Shielded",
+        "hsn": "84821011",
+        "technical_specs": {
+            "bore_id": "25 mm",
+            "outer_dia": "52 mm",
+            "width": "15 mm",
+            "seal_type": "ZZ / 2Z (Double Metal Shield)",
+            "dynamic_load": "14.8 kN · 13,000 RPM max",
+        },
         "equivalents": ["FAG 6205-2Z", "NTN 6205ZZ", "NBC 6205-ZZ"],
     },
     "6206-2RS": {
         "part_name": "Deep Groove Ball Bearing",
         "brand": "SKF",
         "specs": "30x62x16mm, Double Rubber Sealed",
+        "hsn": "84821011",
+        "technical_specs": {
+            "bore_id": "30 mm",
+            "outer_dia": "62 mm",
+            "width": "16 mm",
+            "seal_type": "2RS Double Rubber Seal",
+            "dynamic_load": "20.3 kN · 7,500 RPM max",
+        },
         "equivalents": ["FAG 6206-2RSR", "NTN 6206LLU", "NSK 6206DDU"],
     },
     "6305-2RS": {
@@ -214,3 +238,73 @@ def normalize_part_text(raw_text: str) -> Tuple[str, str, str, str, List[str]]:
     tokens = re.findall(r"[A-Z0-9-]{3,}", upper)
     code = tokens[0] if tokens else "PART-GEN"
     return (cleaned[:60] or "Industrial Spare Part", code, brand, "Standard industrial spare part", [])
+
+
+def get_technical_specs(part_code: str, specs_text: str = "") -> Dict[str, str]:
+    upper = part_code.strip().upper()
+    if upper in KNOWN_PARTS and "technical_specs" in KNOWN_PARTS[upper]:
+        return dict(KNOWN_PARTS[upper]["technical_specs"])
+    # Map equivalent codes back to canonical family
+    base_4 = re.findall(r"6[023]\d{2}", upper)
+    if base_4:
+        key = f"{base_4[0]}-2RS"
+        if key in KNOWN_PARTS and "technical_specs" in KNOWN_PARTS[key]:
+            return dict(KNOWN_PARTS[key]["technical_specs"])
+    if "B-52" in upper or "B52" in upper:
+        return {
+            "section": "B-Section (17 x 11 mm)",
+            "pitch_length": "52 inch (1321 mm)",
+            "material": "Oil & Heat Resistant Neoprene",
+        }
+    if "E2E" in upper or "PR12" in upper:
+        return {
+            "thread_size": "M12 x 1 mm",
+            "voltage": "10–30V DC (24V Nominal)",
+            "output": "NPN Normally Open (NO)",
+            "sensing_dist": "4–5 mm Flush/Non-Flush",
+        }
+    if "2W-160" in upper:
+        return {
+            "port_size": "1/2 inch BSP",
+            "voltage": "24V DC / 230V AC",
+            "body": "Forged Brass · Normally Closed",
+        }
+    if "LC1D" in upper:
+        return {
+            "current_rating": "18A AC-3 (7.5 kW @ 415V)",
+            "coil_voltage": "230V AC 50/60Hz",
+            "contacts": "3P + 1NO + 1NC",
+        }
+    return {"specification": specs_text or "Standard Industrial Grade"}
+
+
+def get_equivalence_proof(req_code: str, candidate_code: str, candidate_brand: str, match_type: str) -> Tuple[str, str]:
+    """Returns (compatibility_notes, risk_level) explaining drop-in safety."""
+    r_up = req_code.strip().upper()
+    c_up = candidate_code.strip().upper()
+    if match_type == "exact":
+        return (
+            f"Exact ISO dimensional & seal match ({candidate_brand} {c_up}). 100% drop-in replacement.",
+            "drop-in_safe",
+        )
+    if ("2RS" in r_up and any(s in c_up for s in ("2RSR", "LLU", "DDU", "2RS"))) or (
+        "6205" in r_up and "6205" in c_up and "ZZ" not in c_up
+    ):
+        return (
+            f"ISO 15 identical bore (25mm), OD (52mm), width (15mm) & double rubber contact seal. {candidate_brand} {c_up} is a verified drop-in substitute for {r_up}.",
+            "drop-in_safe",
+        )
+    if "6205" in r_up and "ZZ" in c_up:
+        return (
+            f"Identical 25x52x15mm dimensions, but metal-shielded (ZZ) instead of rubber-sealed (2RS). Safe for dry/clean housings; verify dust exposure.",
+            "check_tolerance",
+        )
+    if match_type == "equivalent":
+        return (
+            f"Cross-brand dimensional & electrical/mechanical equivalent ({candidate_brand} {c_up}). Verified interchangeability.",
+            "drop-in_safe",
+        )
+    return (
+        f"Semantic spec match ({candidate_brand} {c_up}). Confirm mounting dimensions via Pre-Dispatch Photo.",
+        "manual_verify",
+    )

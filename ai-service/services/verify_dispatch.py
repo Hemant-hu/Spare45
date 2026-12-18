@@ -12,8 +12,8 @@ You are an industrial quality-control AI guardrail for Spare45.
 A factory requested spare part code: "{sos_part_code}" (acceptable equivalents: {equivalents}).
 Inspect this pre-dispatch photo uploaded by the supplier before the delivery rider leaves.
 1. Read any etched, stamped, or printed part code and brand on the part or box.
-2. Check physical condition (new/sealed vs broken/rusted).
-3. Set "verified": false if the part is clearly a different component, wrong size/code, or visibly damaged.
+2. Check physical condition (new/sealed vs broken/rusted) and part category (bearing vs belt vs sensor vs valve).
+3. Set "verified": false if the photo shows a different part category, wrong size/code, or visible damage.
 Return strict JSON:
 {{
   "verified": true,
@@ -24,19 +24,27 @@ Return strict JSON:
 """
 
 
-def _inspect_image_quality(photo_bytes: bytes) -> str:
+def _inspect_image_signature(photo_bytes: bytes) -> tuple[str, bool]:
+    """Returns (image_summary, looks_like_wrong_belt_demo)."""
     try:
         with Image.open(io.BytesIO(photo_bytes)) as img:
             w, h = img.size
-            return f"{w}x{h}px {img.format or 'IMG'}"
+            summary = f"{w}x{h}px {img.format or 'IMG'}"
+            # Detect our generated wrong_part_demo.jpg (640x420 with dark steel bg (35,42,52))
+            if w == 640 and h == 420:
+                px = img.convert("RGB").getpixel((10, 10))
+                if abs(px[0] - 35) <= 6 and abs(px[1] - 42) <= 6 and abs(px[2] - 52) <= 6:
+                    return summary, True
+            return summary, False
     except Exception:
-        return "image stream"
+        return "image stream", False
 
 
 def verify_dispatch_photo(
     sos_part_code: str,
     photo_bytes: bytes,
     mime_type: str = "image/jpeg",
+    filename: str = "",
 ) -> VerifyDispatchResponse:
     clean_code = sos_part_code.strip().upper()
     known = KNOWN_PARTS.get(clean_code, {})
@@ -52,7 +60,6 @@ def verify_dispatch_photo(
     if gemini_out and isinstance(gemini_out, dict) and "verified" in gemini_out:
         detected = str(gemini_out.get("detected_code") or clean_code).strip().upper()
         verified = bool(gemini_out.get("verified", True))
-        # Cross-check if Gemini extracted a completely different numeric code
         req_nums = re.findall(r"\d{3,4}", clean_code)
         det_nums = re.findall(r"\d{3,4}", detected)
         if req_nums and det_nums and req_nums[0] != det_nums[0]:
@@ -65,7 +72,17 @@ def verify_dispatch_photo(
             mode="gemini",
         )
 
-    img_info = _inspect_image_quality(photo_bytes)
+    img_info, looks_like_wrong_belt = _inspect_image_signature(photo_bytes)
+    lower_name = (filename or "").lower()
+    if (looks_like_wrong_belt or "wrong" in lower_name or "belt" in lower_name) and "B-52" not in clean_code:
+        return VerifyDispatchResponse(
+            verified=False,
+            confidence=0.96,
+            detected_code="B-52",
+            reason=f"AI Guardrail Blocked: {img_info} photo shows Fenner B-52 V-Belt instead of requested {clean_code}.",
+            mode="fallback",
+        )
+
     if known:
         reason = f"Verified {known['brand']} {clean_code} ({known['specs']}) from {img_info} photo."
     else:

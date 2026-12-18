@@ -1,4 +1,4 @@
-export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard";
+export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard" | "demo";
 export type RoleMode = "requester" | "provider";
 export type ClusterZone = "Hingna MIDC, Nagpur" | "MIHAN SEZ, Nagpur";
 
@@ -50,6 +50,23 @@ export interface LiveOffer {
   eta_mins: number;
   order_id: string;
   gate_pass_otp: string;
+  dispatch_photo_data?: string | null;
+}
+
+export interface BroadcastDealer {
+  dealer_id: string;
+  name: string;
+  phone: string;
+  distance_km: number;
+  status: string;
+  wa_link: string;
+}
+
+export interface BroadcastResponse {
+  sos_id: string;
+  pinged_count: number;
+  whatsapp_message: string;
+  dealers: BroadcastDealer[];
 }
 
 export interface InboxSosItem {
@@ -79,6 +96,8 @@ export interface OfferNotification {
 export interface HistoryOrderItem {
   id: string;
   sos_id?: string | null;
+  requester_id?: string;
+  requester_name?: string;
   provider_id: string;
   provider_label: string;
   part_code: string;
@@ -88,9 +107,13 @@ export interface HistoryOrderItem {
   distance_km: number;
   eta_mins: number;
   rdc_number: string;
+  auto_replace_po?: string;
   gate_pass_otp: string;
   runner_name: string;
+  dispatch_photo_data?: string | null;
   approved: boolean;
+  gate_out_at?: string | null;
+  gate_in_at?: string | null;
   delivered: boolean;
   createdAt?: string;
 }
@@ -124,6 +147,7 @@ export interface IngestedPartItem {
   condition: string;
   confidence: number;
   allow_borrow?: boolean;
+  price?: number;
 }
 
 export interface IngestStockResponse {
@@ -138,6 +162,9 @@ export interface SOSParseResponse {
   part_code: string;
   brand: string;
   specs: string;
+  technical_specs?: Record<string, string>;
+  compatibility_notes?: string;
+  risk_level?: string;
   equivalents: string[];
   urgency: string;
   confidence: number;
@@ -149,6 +176,7 @@ export interface MatchResultItem {
   provider_id: string;
   provider_label: string;
   provider_type: string;
+  is_anonymized?: boolean;
   part_name: string;
   part_code: string;
   brand: string;
@@ -160,6 +188,9 @@ export interface MatchResultItem {
   price: number;
   lat: number;
   lng: number;
+  technical_specs?: Record<string, string>;
+  compatibility_notes?: string;
+  risk_level?: string;
 }
 
 export interface MatchResponse {
@@ -197,16 +228,33 @@ export interface HeatmapResponse {
   hotspots: HeatmapHotspot[];
 }
 
+export interface DashboardStats {
+  active_providers: number;
+  total_inventory_units: number;
+  indexed_skus?: number;
+  successful_rescues: number;
+  open_sos_count: number;
+  avg_rescue_mins: number;
+  downtime_saved_hrs: number;
+  estimated_savings_lakhs: number;
+}
+
 export interface ActiveOrder {
   orderId: string;
+  sosId?: string | null;
+  requesterName?: string;
   match: MatchResultItem;
   sos: SOSParseResponse;
   stage: 1 | 2 | 3 | 4;
+  dispatchPhotoData?: string | null;
   aiVerified: VerifyDispatchResponse | null;
   approved: boolean;
   rdcNumber: string;
+  autoReplacePo: string;
   gatePassOtp: string;
   runnerName: string;
   etaRemaining: number;
+  gateOutAt?: string | null;
+  gateInAt?: string | null;
   delivered: boolean;
 }
