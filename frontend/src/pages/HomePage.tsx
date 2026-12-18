@@ -89,13 +89,6 @@ export function HomePage({ currentAccount, onNavigate, onLoadDemoSos }: HomePage
               <Play className="w-3.5 h-3.5" />
               Load Demo Scenario
             </button>
-            <button
-              onClick={() => onNavigate("demo")}
-              className="inline-flex items-center gap-1.5 text-[#F97316] hover:underline font-bold"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Launch Judge Split-Screen Demo
-            </button>
           </div>
         </div>
 

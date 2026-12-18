@@ -1,6 +1,7 @@
 import type {
   AccountHistoryResponse,
   AccountProfile,
+  AccountSessionState,
   BroadcastResponse,
   DashboardStats,
   HeatmapResponse,
@@ -259,6 +260,8 @@ export async function createSosInDb(sos: SOSParseResponse, account: AccountProfi
       body: JSON.stringify({
         requester_id: account.id,
         requester_name: account.name,
+        requester_lat: account.lat,
+        requester_lng: account.lng,
         cluster: account.cluster,
         input_text: sos.raw_transcript || `${sos.brand} ${sos.part_code}`,
         part_name: sos.part_name,
@@ -302,7 +305,7 @@ export async function fetchSosInbox(viewerId: string): Promise<InboxSosItem[]> {
 
 export async function respondToSos(
   sosId: string,
-  provider: Pick<AccountProfile, "id" | "name" | "cluster">,
+  provider: Pick<AccountProfile, "id" | "name" | "cluster"> & { lat?: number; lng?: number },
   payload: {
     mode: "borrow_replace" | "buy";
     price: number;
@@ -318,14 +321,14 @@ export async function respondToSos(
       body: JSON.stringify({
         provider_id: provider.id,
         provider_label: provider.name,
+        provider_lat: provider.lat,
+        provider_lng: provider.lng,
         cluster: provider.cluster,
         mode: payload.mode,
         price: payload.price,
         part_code: payload.part_code,
         brand: payload.brand,
         dispatch_photo_data: payload.dispatch_photo_data || null,
-        distance_km: 2.4,
-        eta_mins: 26,
       }),
     });
     if (!res.ok) return null;
@@ -348,8 +351,12 @@ export async function createOrderInDb(
         sos_id: sosId,
         requester_id: requester?.id || "fac-hingna-04",
         requester_name: requester?.name || "Hingna Packaging (Unit #04)",
+        requester_lat: requester?.lat,
+        requester_lng: requester?.lng,
         provider_id: match.provider_id,
         provider_label: match.provider_label,
+        provider_lat: match.lat,
+        provider_lng: match.lng,
         part_code: match.part_code,
         brand: match.brand,
         mode: match.mode,
@@ -453,10 +460,38 @@ export async function fetchAccountHistory(accountId: string): Promise<AccountHis
   }
 }
 
-export async function acceptSosOffer(sosId: string): Promise<boolean> {
+export async function acceptSosOffer(sosId: string, orderId?: string | null): Promise<boolean> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/accept`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order_id: orderId || null }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchAccountSession(accountId: string): Promise<AccountSessionState | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/session/${encodeURIComponent(accountId)}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAccountSession(
+  accountId: string,
+  session: Omit<AccountSessionState, "account_id" | "live_order">
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/session/${encodeURIComponent(accountId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(session),
     });
     return res.ok;
   } catch {

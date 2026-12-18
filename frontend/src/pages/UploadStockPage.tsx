@@ -18,23 +18,34 @@ import {
   ingestStock,
   saveInventoryToDb,
 } from "../lib/api";
-import type { AccountProfile, IngestedPartItem } from "../types";
+import type { AccountProfile, IngestedPartItem, UploadDraft } from "../types";
 
 interface UploadStockPageProps {
   currentAccount: AccountProfile;
+  draft?: UploadDraft | null;
+  onDraftChange?: (draft: UploadDraft) => void;
   onNotify?: (msg: string) => void;
 }
 
-export function UploadStockPage({ currentAccount, onNotify }: UploadStockPageProps) {
+export function UploadStockPage({
+  currentAccount,
+  draft = null,
+  onDraftChange,
+  onNotify,
+}: UploadStockPageProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState<IngestedPartItem[]>([]);
+  const [items, setItems] = useState<IngestedPartItem[]>(draft?.items ?? []);
   const [indexedItems, setIndexedItems] = useState<IngestedPartItem[]>([]);
-  const [aiMode, setAiMode] = useState<string>("");
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [saved, setSaved] = useState(false);
+  const [aiMode, setAiMode] = useState<string>(draft?.aiMode ?? "");
+  const [warnings, setWarnings] = useState<string[]>(draft?.warnings ?? []);
+  const [saved, setSaved] = useState(draft?.saved ?? false);
   const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
+
+  useEffect(() => {
+    onDraftChange?.({ items, aiMode, warnings, saved });
+  }, [items, aiMode, warnings, saved]);
 
   async function refreshIndexed() {
     const rows = await fetchFactoryInventory(currentAccount.id);

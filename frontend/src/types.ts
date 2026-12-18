@@ -1,4 +1,4 @@
-export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard" | "demo";
+export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard";
 export type RoleMode = "requester" | "provider";
 export type ClusterZone = "Hingna MIDC, Nagpur" | "MIHAN SEZ, Nagpur";
 
@@ -49,7 +49,11 @@ export interface LiveOffer {
   distance_km: number;
   eta_mins: number;
   order_id: string;
+  rdc_number?: string | null;
+  auto_replace_po?: string | null;
   gate_pass_otp: string;
+  provider_lat?: number | null;
+  provider_lng?: number | null;
   dispatch_photo_data?: string | null;
 }
 
@@ -84,6 +88,8 @@ export interface InboxSosItem {
 export interface OfferNotification {
   id: string;
   sos_id: string;
+  requester_lat?: number;
+  requester_lng?: number;
   part_name: string;
   part_code: string;
   brand: string;
@@ -98,8 +104,12 @@ export interface HistoryOrderItem {
   sos_id?: string | null;
   requester_id?: string;
   requester_name?: string;
+  requester_lat?: number;
+  requester_lng?: number;
   provider_id: string;
   provider_label: string;
+  provider_lat?: number;
+  provider_lng?: number;
   part_code: string;
   brand: string;
   mode: "borrow_replace" | "buy";
@@ -111,6 +121,9 @@ export interface HistoryOrderItem {
   gate_pass_otp: string;
   runner_name: string;
   dispatch_photo_data?: string | null;
+  ai_verified?: boolean | null;
+  ai_confidence?: number | null;
+  ai_reason?: string | null;
   approved: boolean;
   gate_out_at?: string | null;
   gate_in_at?: string | null;
@@ -243,6 +256,8 @@ export interface ActiveOrder {
   orderId: string;
   sosId?: string | null;
   requesterName?: string;
+  requesterLat?: number;
+  requesterLng?: number;
   match: MatchResultItem;
   sos: SOSParseResponse;
   stage: 1 | 2 | 3 | 4;
@@ -257,4 +272,53 @@ export interface ActiveOrder {
   gateOutAt?: string | null;
   gateInAt?: string | null;
   delivered: boolean;
+}
+
+export interface SosDraft {
+  tab: "photo" | "voice" | "text";
+  textQuery: string;
+  radiusKm: number;
+  sosResult: SOSParseResponse | null;
+  matches: MatchResultItem[];
+  activeSosId: string | null;
+  broadcastData: BroadcastResponse | null;
+  expandedSpecId: string | null;
+}
+
+export interface UploadDraft {
+  items: IngestedPartItem[];
+  aiMode: string;
+  warnings: string[];
+  saved: boolean;
+}
+
+export interface ProviderAcceptedOrder {
+  orderId: string;
+  sosId: string;
+  requesterName: string;
+  partLabel: string;
+  gatePassOtp: string;
+}
+
+export interface ProviderDraft {
+  activeReqId: string | null;
+  mode: "borrow_replace" | "buy";
+  price: string;
+  photoName: string;
+  generatedOtp: string | null;
+  acceptedOrder: ProviderAcceptedOrder | null;
+}
+
+export interface AccountSessionState {
+  account_id: string;
+  page: PageId;
+  role: RoleMode;
+  cluster?: ClusterZone | null;
+  active_order_id: string | null;
+  active_order_snapshot: ActiveOrder | null;
+  live_order?: HistoryOrderItem | null;
+  sos_draft: SosDraft | null;
+  upload_draft: UploadDraft | null;
+  provider_draft: ProviderDraft | null;
+  dismissed_notification_ids: string[];
 }

@@ -5,7 +5,6 @@ import {
   Bell,
   ChevronDown,
   History,
-  MonitorPlay,
   Upload,
   Zap,
 } from "lucide-react";
@@ -131,19 +130,6 @@ export function Navbar({
           {/* Right Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => onNavigate(activePage === "demo" ? "home" : "demo")}
-              title="1-Click Judge Split-Screen Demo Mode"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap transition ${
-                activePage === "demo"
-                  ? "bg-[#0F172A] text-white border-[#0F172A]"
-                  : "bg-blue-50 text-[#2563EB] border-blue-200 hover:bg-blue-100"
-              }`}
-            >
-              <MonitorPlay className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Demo Mode</span>
-            </button>
-
-            <button
               onClick={onToggleRole}
               title="Switch between Requester and Provider view"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition"
@@ -221,7 +207,7 @@ export function Navbar({
                             }}
                             className="px-3 py-1 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-[11px] font-bold"
                           >
-                            Accept &amp; Verify
+                            Start Dispatch →
                           </button>
                         </div>
                       </div>
@@ -256,7 +242,7 @@ export function Navbar({
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                {aiOnline ? "AI SERVICE ONLINE" : "NETWORK OPERATIONAL · DEMO"}
+                {aiOnline ? "AI SERVICE ONLINE" : "NETWORK OPERATIONAL"}
               </span>
               <span className="text-slate-500 hidden sm:inline">
                 3 factories currently active in your cluster.

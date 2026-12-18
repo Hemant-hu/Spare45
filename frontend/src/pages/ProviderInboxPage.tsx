@@ -8,11 +8,19 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { fetchSampleFile, fetchSosInbox, fileToDataUrl, respondToSos } from "../lib/api";
-import type { AccountProfile, InboxSosItem } from "../types";
+import {
+  fetchSampleFile,
+  fetchSosInbox,
+  fileToDataUrl,
+  respondToSos,
+  updateOrderInDb,
+} from "../lib/api";
+import type { AccountProfile, InboxSosItem, ProviderAcceptedOrder, ProviderDraft } from "../types";
 
 interface ProviderInboxPageProps {
   currentAccount: AccountProfile;
+  draft?: ProviderDraft | null;
+  onDraftChange?: (draft: ProviderDraft) => void;
   onOfferSubmitted?: () => void;
   onOpenOrders?: () => void;
   onNotify?: (msg: string) => void;
@@ -20,36 +28,59 @@ interface ProviderInboxPageProps {
 
 export function ProviderInboxPage({
   currentAccount,
+  draft = null,
+  onDraftChange,
   onOfferSubmitted,
   onOpenOrders,
   onNotify,
 }: ProviderInboxPageProps) {
   const [requests, setRequests] = useState<InboxSosItem[]>([]);
   const [activeReq, setActiveReq] = useState<InboxSosItem | null>(null);
-  const [mode, setMode] = useState<"borrow_replace" | "buy">("borrow_replace");
-  const [price, setPrice] = useState("650");
-  const [photoName, setPhotoName] = useState("No photo selected yet");
+  const [mode, setMode] = useState<"borrow_replace" | "buy">(draft?.mode ?? "borrow_replace");
+  const [price, setPrice] = useState(draft?.price ?? "650");
+  const [photoName, setPhotoName] = useState(draft?.photoName ?? "No photo selected yet");
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [generatedOtp, setGeneratedOtp] = useState<string | null>(draft?.generatedOtp ?? null);
+  const [acceptedOrder, setAcceptedOrder] = useState<ProviderAcceptedOrder | null>(
+    draft?.acceptedOrder ?? null
+  );
 
   async function loadInbox() {
     const rows = await fetchSosInbox(currentAccount.id);
     setRequests(rows);
-    if (rows.length > 0 && !activeReq) {
-      setActiveReq(rows[0]);
-    }
+    setActiveReq((prev) => {
+      if (prev && rows.some((r) => r.id === prev.id)) return prev;
+      if (draft?.activeReqId) {
+        const matchDraft = rows.find((r) => r.id === draft.activeReqId);
+        if (matchDraft) return matchDraft;
+      }
+      return rows[0] || null;
+    });
   }
 
   useEffect(() => {
-    setActiveReq(null);
-    setGeneratedOtp(null);
-    setPhotoDataUrl(null);
-    setPhotoName("No photo selected yet");
     loadInbox();
     const timer = setInterval(loadInbox, 2000);
     return () => clearInterval(timer);
   }, [currentAccount.id]);
+
+  useEffect(() => {
+    onDraftChange?.({
+      activeReqId: activeReq?.id ?? null,
+      mode,
+      price,
+      photoName,
+      generatedOtp,
+      acceptedOrder,
+    });
+  }, [activeReq?.id, mode, price, photoName, generatedOtp, acceptedOrder]);
+
+  async function syncPhotoToAcceptedOrder(dataUrl: string) {
+    if (!acceptedOrder) return;
+    await updateOrderInDb(acceptedOrder.orderId, { dispatch_photo_data: dataUrl });
+    onNotify?.(`Pre-dispatch photo attached to Order ${acceptedOrder.orderId} for buyer!`);
+  }
 
   async function handleSelectDemoPhoto(sampleFile: "broken_bearing_demo.jpg" | "wrong_part_demo.jpg", label: string) {
     try {
@@ -57,30 +88,42 @@ export function ProviderInboxPage({
       const dataUrl = await fileToDataUrl(file);
       setPhotoDataUrl(dataUrl);
       setPhotoName(label);
+      await syncPhotoToAcceptedOrder(dataUrl);
     } catch {
       onNotify?.("Could not load demo photo—check backend connection.");
     }
   }
 
-  async function handleSubmitOffer() {
-    if (!activeReq) return;
+  async function handleSubmitOffer(targetReq: InboxSosItem | null = activeReq) {
+    if (!targetReq) return;
     setSubmitting(true);
     try {
-      const submittedId = activeReq.id;
+      const submittedId = targetReq.id;
+      const isSameAsActive = activeReq?.id === submittedId;
       const res = await respondToSos(submittedId, currentAccount, {
-        mode,
-        price: Number(price) || 650,
-        part_code: activeReq.part_code,
-        brand: activeReq.brand,
-        dispatch_photo_data: photoDataUrl,
+        mode: isSameAsActive ? mode : "borrow_replace",
+        price: isSameAsActive ? Number(price) || 650 : 650,
+        part_code: targetReq.part_code,
+        brand: targetReq.brand,
+        dispatch_photo_data: isSameAsActive ? photoDataUrl : null,
       });
-      if (res?.offer?.gate_pass_otp) {
-        setGeneratedOtp(res.offer.gate_pass_otp);
-      } else {
-        setGeneratedOtp("4829");
+      if (!res) {
+        onNotify?.("Could not accept SOS—check backend connection.");
+        return;
       }
+      const otp = res.offer?.gate_pass_otp || "4829";
+      const orderId = String(res.order?.id || res.offer?.order_id || "");
+      setActiveReq(targetReq);
+      setGeneratedOtp(otp);
+      setAcceptedOrder({
+        orderId,
+        sosId: submittedId,
+        requesterName: targetReq.requester_name || targetReq.cluster,
+        partLabel: `${targetReq.brand} ${targetReq.part_code}`,
+        gatePassOtp: otp,
+      });
       setRequests((prev) => prev.filter((r) => r.id !== submittedId));
-      onNotify?.(`Offer + Pre-Dispatch Photo sent for ${submittedId}!`);
+      onNotify?.(`Confirmed "${targetReq.brand} ${targetReq.part_code}"! Requester notified.`);
       onOfferSubmitted?.();
     } finally {
       setSubmitting(false);
@@ -95,7 +138,7 @@ export function ProviderInboxPage({
             Provider Inbox · {currentAccount.name}
           </h1>
           <p className="text-sm text-slate-500">
-            Respond to urgent breakdown requests and attach a live pre-dispatch verification photo.
+            Showing urgent requests broadcasted by every other factory (excluding {currentAccount.name}). Click &ldquo;Yes, I Have This&rdquo; to notify the requester immediately.
           </p>
         </div>
         <button
@@ -118,7 +161,12 @@ export function ProviderInboxPage({
             {requests.map((req) => (
               <div
                 key={req.id}
-                className={`bg-white rounded-2xl border p-5 shadow-sm space-y-3 transition ${
+                onClick={() => {
+                  setActiveReq(req);
+                  setGeneratedOtp(null);
+                  setAcceptedOrder(null);
+                }}
+                className={`bg-white rounded-2xl border p-5 shadow-sm space-y-3 transition cursor-pointer ${
                   activeReq?.id === req.id ? "border-[#F97316] ring-1 ring-orange-200" : "border-slate-200"
                 }`}
               >
@@ -142,17 +190,21 @@ export function ProviderInboxPage({
 
                 <div className="flex flex-wrap gap-2.5 pt-1">
                   <button
-                    onClick={() => {
-                      setActiveReq(req);
-                      setGeneratedOtp(null);
+                    disabled={submitting}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSubmitOffer(req);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Yes, I Have This
                   </button>
                   <button
-                    onClick={() => setRequests((prev) => prev.filter((r) => r.id !== req.id))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRequests((prev) => prev.filter((r) => r.id !== req.id));
+                    }}
                     className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600"
                   >
                     Ignore
@@ -224,7 +276,9 @@ export function ProviderInboxPage({
                         const f = e.target.files?.[0];
                         if (f) {
                           setPhotoName(f.name);
-                          setPhotoDataUrl(await fileToDataUrl(f));
+                          const dataUrl = await fileToDataUrl(f);
+                          setPhotoDataUrl(dataUrl);
+                          await syncPhotoToAcceptedOrder(dataUrl);
                         }
                       }}
                     />
@@ -250,32 +304,40 @@ export function ProviderInboxPage({
                   </div>
                 </div>
 
-                <button
-                  onClick={handleSubmitOffer}
-                  disabled={submitting}
-                  className="w-full py-3 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <Send className="w-4 h-4" />
-                  {generatedOtp ? "Offer Sent to Requester ✓" : "Submit Offer & Photo for Buyer"}
-                </button>
+                {!acceptedOrder && (
+                  <button
+                    onClick={() => handleSubmitOffer(activeReq)}
+                    disabled={submitting}
+                    className="w-full py-3 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <Send className="w-4 h-4" />
+                    Submit Offer &amp; Photo for Buyer
+                  </button>
+                )}
 
                 {generatedOtp && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <KeyRound className="w-5 h-5 text-[#2563EB]" />
-                        <div className="text-xs text-blue-950">
-                          <span className="font-bold">Gate-Pass OTP Ready:</span> Moved to My Orders
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2.5">
+                    <div className="text-xs font-extrabold text-emerald-800">
+                      ✓ Accepted! {acceptedOrder?.requesterName || "Requester"} has been notified that you have {acceptedOrder?.partLabel || "this part"}.
+                    </div>
+                    <div className="flex items-center justify-between bg-white rounded-lg p-2.5 border border-emerald-200">
+                      <div className="flex items-center gap-2">
+                        <KeyRound className="w-4 h-4 text-[#2563EB]" />
+                        <div className="text-xs text-slate-700">
+                          <span className="font-bold">Gate-Pass OTP:</span> Ready for requester verification
                         </div>
                       </div>
                       <span className="font-mono text-lg font-extrabold text-[#0F172A]">{generatedOtp}</span>
                     </div>
+                    <p className="text-[11px] text-emerald-700">
+                      Optional: attach or swap a pre-dispatch photo above — it syncs live to the requester&apos;s Dispatch screen.
+                    </p>
                     {onOpenOrders && (
                       <button
                         onClick={onOpenOrders}
-                        className="w-full py-2 rounded-lg bg-white border border-blue-200 hover:bg-blue-100/50 text-xs font-bold text-[#2563EB]"
+                        className="w-full py-2 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-100/50 text-xs font-bold text-[#2563EB]"
                       >
-                        View in My Orders →
+                        Track in My Orders →
                       </button>
                     )}
                   </div>

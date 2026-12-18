@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import path from "path";
 import { fileURLToPath } from "url";
+import { AccountSession } from "./models/AccountSession.js";
 import { DispatchOrder } from "./models/DispatchOrder.js";
 import { InventoryItem } from "./models/InventoryItem.js";
 import { Provider } from "./models/Provider.js";
@@ -42,6 +43,7 @@ function loadState() {
         inventory: parsed.inventory || [...SEED_INVENTORY],
         sos: parsed.sos || [...SEED_SOS],
         orders: parsed.orders || [],
+        sessions: parsed.sessions || {},
       };
     }
   } catch {
@@ -52,6 +54,7 @@ function loadState() {
     inventory: [...SEED_INVENTORY],
     sos: [...SEED_SOS],
     orders: [],
+    sessions: {},
   };
 }
 
@@ -80,6 +83,85 @@ async function connectDatabase() {
 }
 
 connectDatabase();
+
+// --- Account Session Persistence (Resume where each account left off) ---
+app.get("/api/session/:accountId", async (req, res) => {
+  const { accountId } = req.params;
+  let session = null;
+
+  if (mongoConnected) {
+    session = await AccountSession.findOne({ account_id: accountId }).lean();
+  } else {
+    session = memStore.sessions?.[accountId] || null;
+  }
+
+  if (!session) {
+    return res.json({
+      account_id: accountId,
+      page: "home",
+      role: "requester",
+      cluster: null,
+      active_order_id: null,
+      active_order_snapshot: null,
+      live_order: null,
+      sos_draft: null,
+      upload_draft: null,
+      provider_draft: null,
+      dismissed_notification_ids: [],
+    });
+  }
+
+  let liveOrder = null;
+  if (session.active_order_id) {
+    if (mongoConnected) {
+      const ord = await DispatchOrder.findOne({ order_id: session.active_order_id }).lean();
+      if (ord && !ord.cancelled) liveOrder = { ...ord, id: ord.order_id };
+    } else {
+      const ord = memStore.orders.find((o) => o.order_id === session.active_order_id && !o.cancelled);
+      if (ord) liveOrder = { ...ord, id: ord.order_id };
+    }
+  }
+
+  return res.json({
+    ...session,
+    live_order: liveOrder,
+  });
+});
+
+async function handleSaveSession(req, res) {
+  const { accountId } = req.params;
+  const payload = {
+    account_id: accountId,
+    page: req.body.page || "home",
+    role: req.body.role || "requester",
+    cluster: req.body.cluster ?? null,
+    active_order_id: req.body.active_order_id ?? null,
+    active_order_snapshot: req.body.active_order_snapshot ?? null,
+    sos_draft: req.body.sos_draft ?? null,
+    upload_draft: req.body.upload_draft ?? null,
+    provider_draft: req.body.provider_draft ?? null,
+    dismissed_notification_ids: Array.isArray(req.body.dismissed_notification_ids)
+      ? req.body.dismissed_notification_ids
+      : [],
+  };
+
+  if (mongoConnected) {
+    const saved = await AccountSession.findOneAndUpdate(
+      { account_id: accountId },
+      { $set: payload },
+      { upsert: true, new: true }
+    ).lean();
+    return res.json(saved);
+  }
+
+  memStore.sessions = memStore.sessions || {};
+  memStore.sessions[accountId] = payload;
+  saveState();
+  return res.json(payload);
+}
+
+app.put("/api/session/:accountId", handleSaveSession);
+app.post("/api/session/:accountId", handleSaveSession);
 
 // --- Health ---
 app.get("/api/health", async (_req, res) => {
@@ -150,13 +232,36 @@ app.post("/api/inventory/save", async (req, res) => {
   res.json({ saved: docs.length, provider_id: providerId });
 });
 
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+}
+
+function getEntityCoords(entityId, fallbackLat = 21.1167, fallbackLng = 78.9833) {
+  const found =
+    memStore.providers.find((p) => p.provider_id === entityId) ||
+    SEED_PROVIDERS.find((p) => p.provider_id === entityId);
+  if (found) return { lat: found.lat, lng: found.lng };
+  return { lat: fallbackLat, lng: fallbackLng };
+}
+
 // --- SOS Requests ---
 app.post("/api/sos", async (req, res) => {
   const sosId = `SOS-${Math.floor(200 + Math.random() * 799)}`;
+  const requesterId = req.body.requester_id || "fac-hingna-04";
+  const reqCoords = getEntityCoords(requesterId, 21.1167, 78.9833);
   const doc = {
     sos_id: sosId,
-    requester_id: req.body.requester_id || "fac-hingna-04",
+    requester_id: requesterId,
     requester_name: req.body.requester_name || "Hingna Packaging (Unit #04)",
+    requester_lat: Number(req.body.requester_lat ?? reqCoords.lat),
+    requester_lng: Number(req.body.requester_lng ?? reqCoords.lng),
     cluster: req.body.cluster || "Hingna MIDC",
     input_text: req.body.input_text || "",
     part_name: req.body.part_name || "Spare Part",
@@ -166,6 +271,7 @@ app.post("/api/sos", async (req, res) => {
     equivalents: req.body.equivalents || [],
     urgency: req.body.urgency || "high",
     status: "open",
+    accepted_order_id: null,
     broadcast_sent: false,
     broadcast_dealers: [],
     offers: [],
@@ -270,29 +376,65 @@ app.post("/api/sos/:sosId/broadcast", async (req, res) => {
 
 app.post("/api/sos/:sosId/respond", async (req, res) => {
   const { sosId } = req.params;
-  const orderId = `ORD-${Math.floor(105 + Math.random() * 894)}`;
-  const rdcNumber = `RDC-2026-${Math.floor(100 + Math.random() * 899)}`;
-  const autoPo = `PO-AUTO-2026-${Math.floor(100 + Math.random() * 899)}`;
-  const gatePassOtp = String(Math.floor(1000 + Math.random() * 8999));
 
   const sosRecord = mongoConnected
     ? await SOSRequest.findOne({ sos_id: sosId }).lean()
     : memStore.sos.find((s) => s.sos_id === sosId);
 
   if (!sosRecord) return res.status(404).json({ detail: "SOS not found." });
+  if (sosRecord.status !== "open") {
+    return res.status(409).json({ detail: "SOS already accepted or closed." });
+  }
+
+  const providerId = req.body.provider_id || "fac-mihan-02";
+  if (providerId === sosRecord.requester_id) {
+    return res.status(400).json({ detail: "Your own factory cannot accept its own SOS request." });
+  }
+
+  const existingOffer = (sosRecord.offers || []).find((o) => o.provider_id === providerId);
+  if (existingOffer) {
+    const existingOrder = mongoConnected
+      ? await DispatchOrder.findOne({ order_id: existingOffer.order_id }).lean()
+      : memStore.orders.find((o) => o.order_id === existingOffer.order_id);
+    return res.json({
+      offer: existingOffer,
+      order: existingOrder ? { ...existingOrder, id: existingOrder.order_id } : null,
+    });
+  }
+
+  const orderId = `ORD-${Math.floor(105 + Math.random() * 894)}`;
+  const rdcNumber = `RDC-2026-${Math.floor(100 + Math.random() * 899)}`;
+  const autoPo = `PO-AUTO-2026-${Math.floor(100 + Math.random() * 899)}`;
+  const gatePassOtp = String(Math.floor(1000 + Math.random() * 8999));
+
+  const reqCoords = {
+    lat: Number(sosRecord.requester_lat ?? getEntityCoords(sosRecord.requester_id, 21.1167, 78.9833).lat),
+    lng: Number(sosRecord.requester_lng ?? getEntityCoords(sosRecord.requester_id, 21.1167, 78.9833).lng),
+  };
+  const provFallback = getEntityCoords(providerId, 21.058, 79.048);
+  const provCoords = {
+    lat: Number(req.body.provider_lat ?? provFallback.lat),
+    lng: Number(req.body.provider_lng ?? provFallback.lng),
+  };
+  const computedDist = Math.max(0.6, haversineKm(reqCoords.lat, reqCoords.lng, provCoords.lat, provCoords.lng));
+  const computedEta = Math.max(12, Math.round(computedDist * 3.5 + 10));
 
   const offer = {
-    provider_id: req.body.provider_id || "fac-mihan-02",
+    provider_id: providerId,
     provider_label: req.body.provider_label || "MIHAN Pharma (Unit #02)",
     cluster: req.body.cluster || "MIHAN",
     mode: req.body.mode || "borrow_replace",
     price: Number(req.body.price ?? 650),
     part_code: req.body.part_code || sosRecord.part_code || "6205-2RS",
     brand: req.body.brand || sosRecord.brand || "SKF",
-    distance_km: Number(req.body.distance_km ?? 2.4),
-    eta_mins: Number(req.body.eta_mins ?? 26),
+    distance_km: Number(req.body.distance_km ?? computedDist),
+    eta_mins: Number(req.body.eta_mins ?? computedEta),
     order_id: orderId,
+    rdc_number: rdcNumber,
+    auto_replace_po: autoPo,
     gate_pass_otp: gatePassOtp,
+    provider_lat: provCoords.lat,
+    provider_lng: provCoords.lng,
     dispatch_photo_data: req.body.dispatch_photo_data || null,
   };
 
@@ -301,8 +443,12 @@ app.post("/api/sos/:sosId/respond", async (req, res) => {
     sos_id: sosId,
     requester_id: sosRecord.requester_id || "fac-hingna-04",
     requester_name: sosRecord.requester_name || "Hingna Packaging (Unit #04)",
+    requester_lat: reqCoords.lat,
+    requester_lng: reqCoords.lng,
     provider_id: offer.provider_id,
     provider_label: offer.provider_label,
+    provider_lat: provCoords.lat,
+    provider_lng: provCoords.lng,
     part_code: offer.part_code,
     brand: offer.brand,
     mode: offer.mode,
@@ -318,6 +464,7 @@ app.post("/api/sos/:sosId/respond", async (req, res) => {
     gate_out_at: null,
     gate_in_at: null,
     delivered: false,
+    cancelled: false,
   };
 
   if (mongoConnected) {
@@ -359,17 +506,25 @@ app.get("/api/notifications", async (req, res) => {
 
   const notifications = [];
   for (const sos of sosList) {
+    const reqCoords = getEntityCoords(sos.requester_id, 21.1167, 78.9833);
     for (const offer of sos.offers || []) {
+      const provCoords = getEntityCoords(offer.provider_id, 21.058, 79.048);
       notifications.push({
         id: `${sos.sos_id}-${offer.order_id || offer.provider_id}`,
         sos_id: sos.sos_id,
+        requester_lat: sos.requester_lat ?? reqCoords.lat,
+        requester_lng: sos.requester_lng ?? reqCoords.lng,
         part_name: sos.part_name,
         part_code: offer.part_code || sos.part_code,
         brand: offer.brand || sos.brand,
         specs: sos.specs || "",
         equivalents: sos.equivalents || [],
         urgency: sos.urgency || "high",
-        offer,
+        offer: {
+          ...offer,
+          provider_lat: offer.provider_lat ?? provCoords.lat,
+          provider_lng: offer.provider_lng ?? provCoords.lng,
+        },
       });
     }
   }
@@ -378,20 +533,35 @@ app.get("/api/notifications", async (req, res) => {
 
 app.post("/api/sos/:sosId/accept", async (req, res) => {
   const { sosId } = req.params;
+  const acceptedOrderId = req.body?.order_id || null;
   if (mongoConnected) {
     const updated = await SOSRequest.findOneAndUpdate(
       { sos_id: sosId },
-      { $set: { status: "accepted" } },
+      { $set: { status: "accepted", accepted_order_id: acceptedOrderId } },
       { new: true }
     ).lean();
     if (!updated) return res.status(404).json({ detail: "SOS not found." });
-    return res.json({ sos_id: sosId, status: "accepted" });
+    if (acceptedOrderId) {
+      await DispatchOrder.updateMany(
+        { sos_id: sosId, order_id: { $ne: acceptedOrderId }, approved: false, delivered: false },
+        { $set: { cancelled: true } }
+      );
+    }
+    return res.json({ sos_id: sosId, status: "accepted", accepted_order_id: acceptedOrderId });
   }
   const idx = memStore.sos.findIndex((s) => s.sos_id === sosId);
   if (idx === -1) return res.status(404).json({ detail: "SOS not found." });
   memStore.sos[idx].status = "accepted";
+  memStore.sos[idx].accepted_order_id = acceptedOrderId;
+  if (acceptedOrderId) {
+    for (const o of memStore.orders) {
+      if (o.sos_id === sosId && o.order_id !== acceptedOrderId && !o.approved && !o.delivered) {
+        o.cancelled = true;
+      }
+    }
+  }
   saveState();
-  return res.json({ sos_id: sosId, status: "accepted" });
+  return res.json({ sos_id: sosId, status: "accepted", accepted_order_id: acceptedOrderId });
 });
 
 // --- Dispatch Orders ---
@@ -401,13 +571,21 @@ app.post("/api/orders", async (req, res) => {
   const autoPo = `PO-AUTO-2026-${Math.floor(100 + Math.random() * 899)}`;
   const gatePassOtp = String(Math.floor(1000 + Math.random() * 8999));
 
+  const requesterId = req.body.requester_id || "fac-hingna-04";
+  const reqCoords = getEntityCoords(requesterId, 21.1167, 78.9833);
+  const provCoords = getEntityCoords(req.body.provider_id, 21.058, 79.048);
+
   const doc = {
     order_id: orderId,
     sos_id: req.body.sos_id || null,
-    requester_id: req.body.requester_id || "fac-hingna-04",
+    requester_id: requesterId,
     requester_name: req.body.requester_name || "Hingna Packaging (Unit #04)",
+    requester_lat: Number(req.body.requester_lat ?? reqCoords.lat),
+    requester_lng: Number(req.body.requester_lng ?? reqCoords.lng),
     provider_id: req.body.provider_id,
     provider_label: req.body.provider_label,
+    provider_lat: Number(req.body.provider_lat ?? provCoords.lat),
+    provider_lng: Number(req.body.provider_lng ?? provCoords.lng),
     part_code: req.body.part_code,
     brand: req.body.brand || "SKF",
     mode: req.body.mode || "borrow_replace",
@@ -555,8 +733,8 @@ app.get("/api/history", async (req, res) => {
     : memStore.sos.filter((s) => s.requester_id === accountId);
 
   const allOrders = mongoConnected
-    ? await DispatchOrder.find().sort({ createdAt: -1 }).lean()
-    : [...memStore.orders].reverse();
+    ? await DispatchOrder.find({ cancelled: { $ne: true } }).sort({ createdAt: -1 }).lean()
+    : [...memStore.orders].filter((o) => !o.cancelled).reverse();
 
   const sosIds = new Set(sosRows.map((s) => s.sos_id));
   const requesterOrders = allOrders.filter(
