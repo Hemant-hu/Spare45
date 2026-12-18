@@ -45,6 +45,11 @@ app.add_middleware(
 init_db()
 
 
+@app.get("/")
+def root_check():
+    return {"status": "ok", "service": "spare45-ai-service", "health": "/health"}
+
+
 @app.get("/health")
 def health_check():
     return {

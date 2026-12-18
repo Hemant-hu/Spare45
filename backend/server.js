@@ -23,7 +23,8 @@ const SAMPLE_DATA_DIR = path.resolve(__dirname, "../ai-service/sample_data");
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
 const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/spare45";
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8000";
+const rawAiUrl = (process.env.AI_SERVICE_URL || "http://localhost:8000").trim().replace(/\/+$/, "");
+const AI_SERVICE_URL = /^https?:\/\//i.test(rawAiUrl) ? rawAiUrl : `https://${rawAiUrl}`;
 
 app.use(cors());
 app.use(express.json({ limit: "15mb" }));
@@ -71,7 +72,7 @@ function saveState() {
 
 async function connectDatabase() {
   try {
-    await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 2500 });
+    await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
     mongoConnected = true;
     console.log("Connected to MongoDB:", MONGO_URI);
     await seedMongoIfEmpty();
@@ -164,6 +165,10 @@ app.put("/api/session/:accountId", handleSaveSession);
 app.post("/api/session/:accountId", handleSaveSession);
 
 // --- Health ---
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", service: "spare45-backend", health: "/api/health" });
+});
+
 app.get("/api/health", async (_req, res) => {
   let aiOnline = false;
   let geminiEnabled = false;
