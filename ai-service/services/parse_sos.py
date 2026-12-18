@@ -7,16 +7,17 @@ from services.normalizer import KNOWN_PARTS, normalize_part_text
 SOS_VISION_PROMPT = """
 You are an industrial maintenance AI assistant for Indian factories.
 Analyze the provided broken spare part photo, machine nameplate, voice note, or text description.
+If audio is provided, carefully transcribe what the speaker actually said (in English, Hindi, or Marathi) into "raw_transcript", and extract the exact spare part they requested. Do NOT assume a bearing unless they actually asked for a bearing.
 Return strict JSON with this exact schema:
 {
   "part_name": "standardized part name",
-  "part_code": "normalized part code (e.g. 6205-2RS, B-52, E2E-X5ME1)",
+  "part_code": "normalized part code (e.g. 6205-2RS, B-52, E2E-X5ME1, 2W-160-15, LC1D18)",
   "brand": "detected or likely brand",
   "specs": "dimensions, voltage, or technical specs",
   "equivalents": ["interchangeable cross-brand part codes"],
   "urgency": "critical | high | normal",
   "confidence": 0.94,
-  "raw_transcript": "transcribed voice or text if applicable"
+  "raw_transcript": "exact transcribed voice or text"
 }
 """
 
@@ -30,7 +31,8 @@ def parse_sos_request(
 ) -> SOSParseResponse:
     # 1. Try Gemini multimodal if image or audio is provided (or complex text)
     file_bytes = image_bytes or audio_bytes
-    mime_type = image_mime if image_bytes else (audio_mime if audio_bytes else None)
+    raw_mime = image_mime if image_bytes else (audio_mime if audio_bytes else None)
+    mime_type = raw_mime.split(";")[0].strip() if raw_mime else None
     prompt = SOS_VISION_PROMPT
     if text:
         prompt += f"\nEngineer note: {text.strip()}"

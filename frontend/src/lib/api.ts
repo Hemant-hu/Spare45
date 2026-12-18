@@ -1,9 +1,14 @@
 import type {
+  AccountHistoryResponse,
+  AccountProfile,
   HeatmapResponse,
+  InboxSosItem,
   IngestedPartItem,
   IngestStockResponse,
+  LiveOffer,
   MatchResponse,
   MatchResultItem,
+  OfferNotification,
   SOSParseResponse,
   VerifyDispatchResponse,
 } from "../types";
@@ -209,13 +214,18 @@ export async function saveInventoryToDb(items: IngestedPartItem[], providerId = 
   }
 }
 
-export async function createSosInDb(sos: SOSParseResponse, cluster: string): Promise<string | null> {
+export async function createSosInDb(
+  sos: SOSParseResponse,
+  account: AccountProfile
+): Promise<string | null> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/sos`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cluster,
+        requester_id: account.id,
+        requester_name: account.name,
+        cluster: account.cluster,
         input_text: sos.raw_transcript || `${sos.brand} ${sos.part_code}`,
         part_name: sos.part_name,
         part_code: sos.part_code,
@@ -233,16 +243,105 @@ export async function createSosInDb(sos: SOSParseResponse, cluster: string): Pro
   }
 }
 
-export async function fetchSosInbox(): Promise<Array<{ id: string; part_name: string; part_code: string; brand: string; cluster: string; urgency: string }>> {
+export async function fetchSosInbox(viewerId: string): Promise<InboxSosItem[]> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/sos/inbox`);
+    const res = await fetch(`${API_BASE_URL}/api/sos/inbox?viewer_id=${encodeURIComponent(viewerId)}`);
     if (!res.ok) throw new Error("Failed");
     const data = await res.json();
     return data.requests || [];
   } catch {
-    return [
-      { id: "SOS-101", part_name: "Deep Groove Ball Bearing", part_code: "6205-2RS", brand: "SKF", cluster: "Hingna MIDC", urgency: "critical" },
-    ];
+    return [];
+  }
+}
+
+export async function respondToSos(
+  sosId: string,
+  provider: AccountProfile,
+  payload: {
+    mode: "borrow_replace" | "buy";
+    price: number;
+    part_code: string;
+    brand: string;
+  }
+): Promise<{ offer: LiveOffer; order: Record<string, unknown> } | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/respond`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_id: provider.id,
+        provider_label: provider.name,
+        cluster: provider.cluster,
+        mode: payload.mode,
+        price: payload.price,
+        part_code: payload.part_code,
+        brand: payload.brand,
+        distance_km: 2.4,
+        eta_mins: 26,
+      }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSosOffers(sosId: string): Promise<LiveOffer[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/offers`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.offers || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchOrderById(orderId: string) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchNotifications(viewerId: string): Promise<OfferNotification[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/notifications?viewer_id=${encodeURIComponent(viewerId)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.notifications || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAccountHistory(accountId: string): Promise<AccountHistoryResponse> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/history?account_id=${encodeURIComponent(accountId)}`);
+    if (!res.ok) throw new Error("Failed");
+    return await res.json();
+  } catch {
+    return {
+      account_id: accountId,
+      requester_sos: [],
+      requester_orders: [],
+      provider_orders: [],
+    };
+  }
+}
+
+export async function acceptSosOffer(sosId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/accept`, {
+      method: "POST",
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

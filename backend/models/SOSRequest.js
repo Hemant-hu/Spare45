@@ -1,8 +1,27 @@
 import mongoose from "mongoose";
 
+const offerSchema = new mongoose.Schema(
+  {
+    provider_id: { type: String, required: true },
+    provider_label: { type: String, required: true },
+    cluster: { type: String, default: "MIHAN" },
+    mode: { type: String, enum: ["borrow_replace", "buy"], default: "borrow_replace" },
+    price: { type: Number, default: 650 },
+    part_code: { type: String, required: true },
+    brand: { type: String, default: "SKF" },
+    distance_km: { type: Number, default: 2.4 },
+    eta_mins: { type: Number, default: 26 },
+    order_id: { type: String, default: null },
+    gate_pass_otp: { type: String, default: null },
+  },
+  { _id: false, timestamps: true }
+);
+
 const sosRequestSchema = new mongoose.Schema(
   {
     sos_id: { type: String, required: true, unique: true },
+    requester_id: { type: String, default: "fac-hingna-04" },
+    requester_name: { type: String, default: "Hingna Packaging (Unit #04)" },
     cluster: { type: String, default: "Hingna MIDC" },
     input_text: { type: String, default: "" },
     part_name: { type: String, required: true },
@@ -12,6 +31,7 @@ const sosRequestSchema = new mongoose.Schema(
     equivalents: { type: [String], default: [] },
     urgency: { type: String, default: "high" },
     status: { type: String, default: "open" },
+    offers: { type: [offerSchema], default: [] },
   },
   { timestamps: true }
 );

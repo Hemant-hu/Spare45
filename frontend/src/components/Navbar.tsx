@@ -4,20 +4,32 @@ import {
   BarChart3,
   Bell,
   ChevronDown,
-  MapPin,
+  History,
   Upload,
   Zap,
 } from "lucide-react";
-import type { ClusterZone, PageId, RoleMode } from "../types";
+import { useState } from "react";
+import {
+  ACCOUNTS,
+  type AccountProfile,
+  type ClusterZone,
+  type OfferNotification,
+  type PageId,
+  type RoleMode,
+} from "../types";
 
 interface NavbarProps {
   activePage: PageId;
   onNavigate: (page: PageId) => void;
   cluster: ClusterZone;
   onClusterChange: (c: ClusterZone) => void;
+  currentAccount: AccountProfile;
+  onAccountChange: (acc: AccountProfile) => void;
   role: RoleMode;
   onToggleRole: () => void;
   inboxCount: number;
+  notifications: OfferNotification[];
+  onAcceptOffer: (notif: OfferNotification) => void;
   aiOnline: boolean;
 }
 
@@ -38,53 +50,67 @@ export function Spare45Logo() {
 export function Navbar({
   activePage,
   onNavigate,
-  cluster,
-  onClusterChange,
+  currentAccount,
+  onAccountChange,
   role,
   onToggleRole,
   inboxCount,
+  notifications,
+  onAcceptOffer,
   aiOnline,
 }: NavbarProps) {
+  const [notifOpen, setNotifOpen] = useState(false);
+  const totalBadge = notifications.length + inboxCount;
   const navItems: { id: PageId; label: string; badge?: number }[] = [
     { id: "home", label: "Home" },
     { id: "sos", label: "SOS Request" },
     { id: "upload", label: "Upload Stock" },
     { id: "provider", label: "Provider Inbox", badge: inboxCount },
-    { id: "dashboard", label: "Impact Dashboard" },
+    { id: "history", label: "My Orders" },
+    { id: "dashboard", label: "Impact" },
   ];
 
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Left: Logo + Cluster */}
-          <div className="flex items-center gap-3">
-            <button onClick={() => onNavigate("home")} className="focus:outline-none">
+          {/* Left: Logo + Active Account Switcher */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button onClick={() => onNavigate("home")} className="focus:outline-none shrink-0">
               <Spare45Logo />
             </button>
-            <div className="relative hidden sm:flex items-center">
-              <MapPin className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none" />
+            <div className="relative flex items-center">
+              <span className="w-6 h-6 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-[10px] font-extrabold text-[#2563EB] absolute left-1.5 pointer-events-none">
+                {currentAccount.shortCode}
+              </span>
               <select
-                value={cluster}
-                onChange={(e) => onClusterChange(e.target.value as ClusterZone)}
-                className="appearance-none bg-slate-100 hover:bg-slate-200/70 text-xs font-medium text-slate-700 pl-8 pr-7 py-1.5 rounded-full border border-slate-200 cursor-pointer focus:outline-none"
+                value={currentAccount.id}
+                onChange={(e) => {
+                  const found = ACCOUNTS.find((a) => a.id === e.target.value);
+                  if (found) onAccountChange(found);
+                }}
+                aria-label="Switch active factory account"
+                className="appearance-none bg-slate-100 hover:bg-slate-200/70 text-xs font-semibold text-slate-800 pl-9 pr-7 py-1.5 rounded-full border border-slate-200 cursor-pointer max-w-[165px] sm:max-w-[210px] truncate focus:outline-none"
               >
-                <option value="Hingna MIDC, Nagpur">Hingna MIDC, Nagpur</option>
-                <option value="MIHAN SEZ, Nagpur">MIHAN SEZ, Nagpur</option>
+                {ACCOUNTS.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 pointer-events-none" />
             </div>
           </div>
 
           {/* Center Nav (Desktop) */}
-          <nav className="hidden lg:flex items-center gap-6">
+          <nav className="hidden lg:flex items-center gap-5">
             {navItems.map((item) => {
               const isActive = activePage === item.id || (item.id === "sos" && activePage === "dispatch");
               return (
                 <button
                   key={item.id}
                   onClick={() => onNavigate(item.id)}
-                  className={`relative py-5 text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                  className={`relative py-5 text-sm font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                     isActive
                       ? "text-[#F97316] border-b-2 border-[#F97316]"
                       : "text-slate-600 hover:text-slate-900"
@@ -102,11 +128,11 @@ export function Navbar({
           </nav>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={onToggleRole}
               title="Switch between Requester and Provider view"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
               <span className="hidden sm:inline">
@@ -116,24 +142,96 @@ export function Navbar({
 
             <button
               onClick={() => onNavigate("sos")}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shadow-sm transition"
             >
               <Zap className="w-3.5 h-3.5 fill-white" />
               <span>Emergency SOS</span>
             </button>
 
-            <button
-              onClick={() => onNavigate("provider")}
-              className="hidden md:flex relative p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
-            >
-              <Bell className="w-4 h-4" />
-              {inboxCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#F97316]" />
-              )}
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setNotifOpen((o) => !o)}
+                aria-label="Notifications"
+                className="relative p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <Bell className="w-4 h-4" />
+                {totalBadge > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold flex items-center justify-center">
+                    {totalBadge}
+                  </span>
+                )}
+              </button>
 
-            <div className="hidden md:flex w-8 h-8 rounded-full bg-slate-100 border border-slate-200 items-center justify-center text-xs font-bold text-slate-700">
-              AK
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                    <span className="text-xs font-extrabold text-[#0F172A] uppercase tracking-wide">
+                      Notifications · {currentAccount.shortCode}
+                    </span>
+                    <button
+                      onClick={() => setNotifOpen(false)}
+                      className="text-xs text-slate-400 hover:text-slate-700 font-semibold"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    {notifications.length === 0 && inboxCount === 0 && (
+                      <div className="p-5 text-center text-xs text-slate-500">
+                        No new offers or urgent requests right now.
+                      </div>
+                    )}
+
+                    {notifications.map((n) => (
+                      <div key={n.id} className="p-3.5 bg-emerald-50/40 space-y-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-emerald-700">
+                            ● Offer Received ({n.sos_id})
+                          </span>
+                          <span className="font-mono text-slate-500">~{n.offer.eta_mins}m</span>
+                        </div>
+                        <div className="text-xs font-bold text-[#0F172A]">
+                          {n.offer.provider_label} says: &ldquo;Yes, I have {n.brand} {n.part_code}!&rdquo;
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-600">
+                            {n.offer.mode === "borrow_replace"
+                              ? "Borrow & Auto-Replace"
+                              : `Buy ₹${n.offer.price}`}
+                          </span>
+                          <button
+                            onClick={() => {
+                              setNotifOpen(false);
+                              onAcceptOffer(n);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-[11px] font-bold"
+                          >
+                            Accept &amp; Verify
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {inboxCount > 0 && (
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <div className="text-xs text-slate-700">
+                          <span className="font-bold text-[#F97316]">{inboxCount} urgent SOS</span> waiting in Provider Inbox
+                        </div>
+                        <button
+                          onClick={() => {
+                            setNotifOpen(false);
+                            onNavigate("provider");
+                          }}
+                          className="px-3 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-bold"
+                        >
+                          Open Inbox
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -150,9 +248,6 @@ export function Navbar({
                 3 factories currently active in your cluster.
               </span>
             </div>
-            <span className="font-mono text-slate-400 tracking-wider">
-              JUNCTION 2027 · {aiOnline ? "LIVE AI" : "DEMO MODE"}
-            </span>
           </div>
         </div>
       </header>
@@ -163,6 +258,7 @@ export function Navbar({
           { id: "sos" as PageId, label: "SOS", icon: AlertTriangle },
           { id: "upload" as PageId, label: "Upload", icon: Upload },
           { id: "provider" as PageId, label: "Inbox", icon: Bell, badge: inboxCount },
+          { id: "history" as PageId, label: "Orders", icon: History },
           { id: "dashboard" as PageId, label: "Impact", icon: BarChart3 },
         ].map((tab) => {
           const Icon = tab.icon;

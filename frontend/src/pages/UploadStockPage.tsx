@@ -1,9 +1,13 @@
 import { CheckCircle2, FileSpreadsheet, Loader2, Lock, Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
 import { ingestStock, saveInventoryToDb } from "../lib/api";
-import type { IngestedPartItem } from "../types";
+import type { AccountProfile, IngestedPartItem } from "../types";
 
-export function UploadStockPage() {
+interface UploadStockPageProps {
+  currentAccount: AccountProfile;
+}
+
+export function UploadStockPage({ currentAccount }: UploadStockPageProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<IngestedPartItem[]>([]);
@@ -165,7 +169,7 @@ export function UploadStockPage() {
             )}
             <button
               onClick={async () => {
-                await saveInventoryToDb(items);
+                await saveInventoryToDb(items, currentAccount.id);
                 setSaved(true);
               }}
               className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold shadow-sm"

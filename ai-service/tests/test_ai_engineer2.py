@@ -71,9 +71,40 @@ def test_cluster_heatmap():
     assert len(data["hotspots"]) >= 2
 
 
+def test_dimension_and_slang_sos_parse():
+    res1 = client.post("/ai/parse-sos", data={"text": "Need 25x52x15 bearing urgent"})
+    assert res1.status_code == 200
+    assert res1.json()["part_code"] == "6205-2RS"
+
+    res2 = client.post("/ai/parse-sos", data={"text": "patta B52 chahiye"})
+    assert res2.status_code == 200
+    assert res2.json()["part_code"] == "B-52"
+
+
+def test_tfidf_semantic_match_without_code():
+    payload = {
+        "sos_specs": {
+            "part_name": "Inductive Proximity Sensor 24V",
+            "part_code": "",
+            "specs": "M12 NPN",
+            "equivalents": [],
+        },
+        "requester_lat": 21.0550,
+        "requester_lng": 79.0450,
+        "radius_km": 10.0,
+    }
+    res = client.post("/ai/match", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_found"] >= 1
+    assert data["matches"][0]["part_code"] == "E2E-X5ME1"
+
+
 if __name__ == "__main__":
     test_match_cross_brand_default_nagpur_pool()
     test_match_triggers_pull_broadcast_when_empty()
     test_verify_dispatch_fallback()
     test_cluster_heatmap()
-    print("ALL 4 ENGINEER-2 TESTS PASSED")
+    test_dimension_and_slang_sos_parse()
+    test_tfidf_semantic_match_without_code()
+    print("ALL 6 ENGINEER-2 TESTS PASSED")
