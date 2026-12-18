@@ -479,7 +479,7 @@ export default function App() {
   const activeToast = notifications.find((n) => !dismissedIds.includes(n.id));
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] overflow-x-clip">
       <Navbar
         activePage={page}
         onNavigate={setPage}
