@@ -14,6 +14,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DispatchPage } from "./pages/DispatchPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { HomePage } from "./pages/HomePage";
+import { JudgeDemoPage } from "./pages/JudgeDemoPage";
 import { ProviderInboxPage } from "./pages/ProviderInboxPage";
 import { SosPage } from "./pages/SosPage";
 import { UploadStockPage } from "./pages/UploadStockPage";
@@ -40,10 +41,16 @@ export default function App() {
   const [inboxCount, setInboxCount] = useState(0);
   const [notifications, setNotifications] = useState<OfferNotification[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [demoSos, setDemoSos] = useState<SOSParseResponse | null>(null);
   const [demoMatches, setDemoMatches] = useState<MatchResultItem[]>([]);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3800);
+  }
 
   useEffect(() => {
     checkAiHealth().then((h) => setAiOnline(h.online));
@@ -58,7 +65,6 @@ export default function App() {
     setNotifications(notifs);
   }
 
-  // Poll inbox count & incoming provider offers for active account every 1.5s
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
@@ -92,7 +98,7 @@ export default function App() {
 
   async function handleLoadDemoSos() {
     const sos = await parseSos({ text: "Line stopped urgent need SKF 6205-2RS bearing" });
-    const matched = await matchParts(sos, { lat: currentAccount.lat, lng: currentAccount.lng }, 10);
+    const matched = await matchParts(sos, { lat: currentAccount.lat, lng: currentAccount.lng }, 10, currentAccount.id);
     setDemoSos(sos);
     setDemoMatches(matched.matches);
     setPage("sos");
@@ -107,12 +113,16 @@ export default function App() {
     if (existingOffer?.order_id) {
       setActiveOrder({
         orderId: existingOffer.order_id,
+        sosId,
+        requesterName: currentAccount.name,
         sos,
         match,
         stage: 1,
+        dispatchPhotoData: existingOffer.dispatch_photo_data || null,
         aiVerified: null,
         approved: false,
         rdcNumber: `RDC-2026-${existingOffer.gate_pass_otp}`,
+        autoReplacePo: `PO-AUTO-2026-${existingOffer.gate_pass_otp.slice(0, 3)}`,
         gatePassOtp: existingOffer.gate_pass_otp,
         runnerName: "Ramesh K.",
         etaRemaining: existingOffer.eta_mins,
@@ -122,7 +132,7 @@ export default function App() {
       return;
     }
 
-    const dbOrder = await createOrderInDb(sosId || null, match);
+    const dbOrder = await createOrderInDb(sosId || null, match, currentAccount);
     if (sosId) {
       await acceptSosOffer(sosId);
       setNotifications((prev) => prev.filter((n) => n.sos_id !== sosId));
@@ -130,12 +140,16 @@ export default function App() {
     }
     const order: ActiveOrder = {
       orderId: dbOrder?.id || "ORD-104",
+      sosId,
+      requesterName: currentAccount.name,
       sos,
       match,
       stage: 1,
+      dispatchPhotoData: dbOrder?.dispatch_photo_data || null,
       aiVerified: null,
       approved: false,
       rdcNumber: dbOrder?.rdc_number || "RDC-2026-884",
+      autoReplacePo: dbOrder?.auto_replace_po || "PO-AUTO-2026-412",
       gatePassOtp: dbOrder?.gate_pass_otp || "4829",
       runnerName: dbOrder?.runner_name || "Ramesh K.",
       etaRemaining: dbOrder?.eta_mins || match.eta_mins,
@@ -146,7 +160,6 @@ export default function App() {
   }
 
   async function handleAcceptNotification(notif: OfferNotification) {
-    // Optimistically clear notification immediately and mark accepted in DB
     setDismissedIds((prev) => [...prev, notif.id]);
     setNotifications((prev) => prev.filter((n) => n.sos_id !== notif.sos_id));
     await acceptSosOffer(notif.sos_id);
@@ -210,15 +223,21 @@ export default function App() {
     };
     setActiveOrder({
       orderId: ord.id,
+      sosId: ord.sos_id,
+      requesterName: ord.requester_name || currentAccount.name,
       sos,
       match,
       stage: ord.delivered ? 4 : ord.approved ? 3 : 1,
+      dispatchPhotoData: ord.dispatch_photo_data || null,
       aiVerified: null,
       approved: ord.approved,
       rdcNumber: ord.rdc_number,
+      autoReplacePo: ord.auto_replace_po || "PO-AUTO-2026-412",
       gatePassOtp: ord.gate_pass_otp,
       runnerName: ord.runner_name || "Ramesh K.",
       etaRemaining: ord.delivered ? 0 : ord.eta_mins,
+      gateOutAt: ord.gate_out_at || null,
+      gateInAt: ord.gate_in_at || null,
       delivered: ord.delivered,
     });
     setPage("dispatch");
@@ -243,9 +262,17 @@ export default function App() {
         aiOnline={aiOnline}
       />
 
+      {/* General Action Toast */}
+      {toastMsg && (
+        <div className="fixed top-20 right-4 z-50 bg-[#0F172A] text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 print:hidden">
+          <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       {/* Live Offer Toast Notification */}
-      {activeToast && page !== "dispatch" && (
-        <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 max-w-sm bg-white border-2 border-emerald-400 rounded-2xl shadow-xl p-4 space-y-2.5">
+      {activeToast && page !== "dispatch" && page !== "demo" && (
+        <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 max-w-sm bg-white border-2 border-emerald-400 rounded-2xl shadow-xl p-4 space-y-2.5 print:hidden">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-700">
               <Bell className="w-4 h-4 text-emerald-600 animate-bounce" />
@@ -282,7 +309,11 @@ export default function App() {
 
       <main>
         {page === "home" && (
-          <HomePage onNavigate={setPage} onLoadDemoSos={handleLoadDemoSos} />
+          <HomePage
+            currentAccount={currentAccount}
+            onNavigate={setPage}
+            onLoadDemoSos={handleLoadDemoSos}
+          />
         )}
         {page === "sos" && (
           <SosPage
@@ -293,6 +324,7 @@ export default function App() {
             notifications={notifications}
             onAcceptNotification={handleAcceptNotification}
             onSelectMatch={handleSelectMatch}
+            onNotify={showToast}
           />
         )}
         {page === "dispatch" && activeOrder && (
@@ -300,20 +332,25 @@ export default function App() {
             order={activeOrder}
             onUpdateOrder={setActiveOrder}
             onBackToSos={() => setPage("sos")}
+            onNotify={showToast}
           />
         )}
-        {page === "upload" && <UploadStockPage currentAccount={currentAccount} />}
+        {page === "upload" && (
+          <UploadStockPage currentAccount={currentAccount} onNotify={showToast} />
+        )}
         {page === "provider" && (
           <ProviderInboxPage
             currentAccount={currentAccount}
             onOfferSubmitted={() => syncAccountNow()}
             onOpenOrders={() => setPage("history")}
+            onNotify={showToast}
           />
         )}
         {page === "history" && (
           <HistoryPage currentAccount={currentAccount} onOpenOrder={handleOpenHistoryOrder} />
         )}
         {page === "dashboard" && <DashboardPage />}
+        {page === "demo" && <JudgeDemoPage onNotify={showToast} />}
       </main>
     </div>
   );

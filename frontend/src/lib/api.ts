@@ -1,6 +1,8 @@
 import type {
   AccountHistoryResponse,
   AccountProfile,
+  BroadcastResponse,
+  DashboardStats,
   HeatmapResponse,
   InboxSosItem,
   IngestedPartItem,
@@ -13,14 +15,48 @@ import type {
   VerifyDispatchResponse,
 } from "../types";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) || "http://localhost:5000";
+export const API_BASE_URL =
+  (import.meta.env.VITE_API_URL as string | undefined) || "http://localhost:5000";
 
-export async function checkAiHealth(): Promise<{ online: boolean; gemini_enabled: boolean }> {
+export async function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export function dataUrlToFile(dataUrl: string, filename = "dispatch-photo.jpg"): File {
+  const [header, b64] = dataUrl.split(",");
+  const mime = header.match(/:(.*?);/)?.[1] || "image/jpeg";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], filename, { type: mime });
+}
+
+export async function fetchSampleFile(sampleName: string, mime = "image/jpeg"): Promise<File> {
+  const res = await fetch(`${API_BASE_URL}/sample-data/${sampleName}`);
+  if (!res.ok) throw new Error(`Sample asset ${sampleName} not found`);
+  const blob = await res.blob();
+  return new File([blob], sampleName, { type: blob.type || mime });
+}
+
+export async function checkAiHealth(): Promise<{
+  online: boolean;
+  gemini_enabled: boolean;
+  persistence?: string;
+}> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/health`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) return { online: false, gemini_enabled: false };
     const data = await res.json();
-    return { online: true, gemini_enabled: Boolean(data.gemini_enabled) };
+    return {
+      online: Boolean(data.ai_online),
+      gemini_enabled: Boolean(data.gemini_enabled),
+      persistence: data.persistence,
+    };
   } catch {
     return { online: false, gemini_enabled: false };
   }
@@ -46,6 +82,15 @@ export async function parseSos(params: {
       part_code: "6205-2RS",
       brand: "SKF",
       specs: "25x52x15mm, Double Rubber Sealed",
+      technical_specs: {
+        bore_id: "25 mm",
+        outer_dia: "52 mm",
+        width: "15 mm",
+        seal_type: "2RS Double NBR Lip Seal",
+        dynamic_load: "14.8 kN · 8,500 RPM max",
+      },
+      compatibility_notes: "Verified ISO 15 25x52x15mm double-sealed bearing profile.",
+      risk_level: "drop-in_safe",
       equivalents: ["FAG 6205-2RSR", "NTN 6205LLU", "NBC 6205-2RS"],
       urgency: "critical",
       confidence: 0.94,
@@ -58,16 +103,20 @@ export async function parseSos(params: {
 export async function matchParts(
   sos: SOSParseResponse,
   coords: { lat: number; lng: number },
-  radiusKm: number
+  radiusKm: number,
+  requesterId?: string
 ): Promise<MatchResponse> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/ai/match`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        requester_id: requesterId,
+        anonymize_factories: true,
         sos_specs: {
           part_name: sos.part_name,
           part_code: sos.part_code,
+          specs: sos.specs,
           equivalents: sos.equivalents,
         },
         requester_lat: coords.lat,
@@ -83,36 +132,23 @@ export async function matchParts(
       needs_pull_broadcast: false,
       matches: [
         {
-          provider_id: "fac-hingna-04",
-          provider_label: "Verified MIDC Unit #04 (Packaging)",
+          provider_id: "fac-mihan-02",
+          provider_label: "Verified MIHAN Factory · 2.4 km · Borrow Ready",
           provider_type: "factory",
+          is_anonymized: true,
           part_name: "Deep Groove Ball Bearing",
           part_code: "6205-2RS",
           brand: "SKF",
           match_type: "exact",
           match_score: 0.98,
-          distance_km: 1.4,
+          distance_km: 2.4,
           eta_mins: 24,
           mode: "borrow_replace",
           price: 620,
-          lat: 21.124,
-          lng: 78.991,
-        },
-        {
-          provider_id: "dlr-nagpur-01",
-          provider_label: "Nagpur Bearing House, Hingna Road",
-          provider_type: "dealer",
-          part_name: "Deep Groove Ball Bearing",
-          part_code: "6205-2RSR",
-          brand: "FAG",
-          match_type: "equivalent",
-          match_score: 0.94,
-          distance_km: 2.8,
-          eta_mins: 32,
-          mode: "buy",
-          price: 650,
-          lat: 21.1325,
-          lng: 79.002,
+          lat: 21.058,
+          lng: 79.048,
+          compatibility_notes: "Exact ISO dimensional & seal match. 100% drop-in replacement.",
+          risk_level: "drop-in_safe",
         },
       ],
     };
@@ -130,7 +166,7 @@ export async function ingestStock(file: File): Promise<IngestStockResponse> {
     return {
       source_type: file.name.endsWith(".csv") ? "csv" : "image",
       mode: "offline-demo",
-      warnings: ["Using offline demo extraction (start ai-service on port 8000 for live parsing)."],
+      warnings: ["Using offline demo extraction (start backend + ai-service for live Gemini OCR)."],
       items: [
         {
           raw_text: "brg 6205 zz skf - 4 pcs",
@@ -142,18 +178,19 @@ export async function ingestStock(file: File): Promise<IngestStockResponse> {
           condition: "new",
           confidence: 0.92,
         },
-        {
-          raw_text: "v belt b52 fenner x6",
-          part_name: "Industrial V-Belt",
-          part_code: "B-52",
-          brand: "Fenner",
-          specs: "B-Section, 52 inch",
-          qty: 6,
-          condition: "new",
-          confidence: 0.91,
-        },
       ],
     };
+  }
+}
+
+export async function fetchFactoryInventory(providerId: string): Promise<IngestedPartItem[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/inventory?provider_id=${encodeURIComponent(providerId)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.items || [];
+  } catch {
+    return [];
   }
 }
 
@@ -164,7 +201,8 @@ export async function verifyDispatchPhoto(
   try {
     const form = new FormData();
     form.append("sos_part_code", sosPartCode);
-    const fileToSend = photoFile || new File([new Blob(["demo-photo"])], "dispatch.jpg", { type: "image/jpeg" });
+    const fileToSend =
+      photoFile || new File([new Blob(["demo-photo"])], "dispatch.jpg", { type: "image/jpeg" });
     form.append("dispatch_photo", fileToSend);
     const res = await fetch(`${API_BASE_URL}/api/ai/verify-dispatch`, { method: "POST", body: form });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -191,7 +229,6 @@ export async function fetchClusterHeatmap(): Promise<HeatmapResponse> {
         { part_code: "6205-2RS", part_name: "Deep Groove Ball Bearing", request_count: 14, cluster: "Hingna MIDC", recommend_micro_hub: true },
         { part_code: "E2E-X5ME1", part_name: "24V Inductive Proximity Sensor", request_count: 9, cluster: "Hingna MIDC", recommend_micro_hub: true },
         { part_code: "B-52", part_name: "Industrial V-Belt (B-Section)", request_count: 7, cluster: "Hingna MIDC", recommend_micro_hub: true },
-        { part_code: "LC1D18", part_name: "3-Pole Power Contactor (18A)", request_count: 5, cluster: "MIHAN", recommend_micro_hub: false },
       ],
       hotspots: [
         { cluster: "Hingna MIDC Gate 1", lat: 21.1167, lng: 78.9833, intensity: 0.92, active_units: 12 },
@@ -214,10 +251,7 @@ export async function saveInventoryToDb(items: IngestedPartItem[], providerId = 
   }
 }
 
-export async function createSosInDb(
-  sos: SOSParseResponse,
-  account: AccountProfile
-): Promise<string | null> {
+export async function createSosInDb(sos: SOSParseResponse, account: AccountProfile): Promise<string | null> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/sos`, {
       method: "POST",
@@ -243,6 +277,18 @@ export async function createSosInDb(
   }
 }
 
+export async function triggerPullBroadcast(sosId: string): Promise<BroadcastResponse | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/broadcast`, {
+      method: "POST",
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSosInbox(viewerId: string): Promise<InboxSosItem[]> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/sos/inbox?viewer_id=${encodeURIComponent(viewerId)}`);
@@ -256,12 +302,13 @@ export async function fetchSosInbox(viewerId: string): Promise<InboxSosItem[]> {
 
 export async function respondToSos(
   sosId: string,
-  provider: AccountProfile,
+  provider: Pick<AccountProfile, "id" | "name" | "cluster">,
   payload: {
     mode: "borrow_replace" | "buy";
     price: number;
     part_code: string;
     brand: string;
+    dispatch_photo_data?: string | null;
   }
 ): Promise<{ offer: LiveOffer; order: Record<string, unknown> } | null> {
   try {
@@ -276,6 +323,7 @@ export async function respondToSos(
         price: payload.price,
         part_code: payload.part_code,
         brand: payload.brand,
+        dispatch_photo_data: payload.dispatch_photo_data || null,
         distance_km: 2.4,
         eta_mins: 26,
       }),
@@ -287,14 +335,33 @@ export async function respondToSos(
   }
 }
 
-export async function fetchSosOffers(sosId: string): Promise<LiveOffer[]> {
+export async function createOrderInDb(
+  sosId: string | null,
+  match: MatchResultItem,
+  requester?: AccountProfile
+) {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/sos/${encodeURIComponent(sosId)}/offers`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.offers || [];
+    const res = await fetch(`${API_BASE_URL}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sos_id: sosId,
+        requester_id: requester?.id || "fac-hingna-04",
+        requester_name: requester?.name || "Hingna Packaging (Unit #04)",
+        provider_id: match.provider_id,
+        provider_label: match.provider_label,
+        part_code: match.part_code,
+        brand: match.brand,
+        mode: match.mode,
+        price: match.price,
+        distance_km: match.distance_km,
+        eta_mins: match.eta_mins,
+      }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -305,6 +372,58 @@ export async function fetchOrderById(orderId: string) {
     return await res.json();
   } catch {
     return null;
+  }
+}
+
+export async function updateOrderInDb(orderId: string, patch: Record<string, unknown>) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function gateCheckOrder(
+  orderId: string,
+  action: "gate_out" | "gate_in",
+  otp: string
+): Promise<{ ok: boolean; order?: Record<string, unknown>; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/gate-check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, otp }),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data.detail || "Invalid OTP" };
+    return { ok: true, order: data };
+  } catch {
+    return { ok: false, error: "Backend unreachable" };
+  }
+}
+
+export async function fetchDashboardStats(): Promise<DashboardStats> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/dashboard/stats`);
+    if (!res.ok) throw new Error("Failed");
+    return await res.json();
+  } catch {
+    return {
+      active_providers: 6,
+      total_inventory_units: 33,
+      indexed_skus: 6,
+      successful_rescues: 48,
+      open_sos_count: 1,
+      avg_rescue_mins: 38,
+      downtime_saved_hrs: 142,
+      estimated_savings_lakhs: 14.2,
+    };
   }
 }
 
@@ -342,61 +461,5 @@ export async function acceptSosOffer(sosId: string): Promise<boolean> {
     return res.ok;
   } catch {
     return false;
-  }
-}
-
-export async function createOrderInDb(sosId: string | null, match: MatchResultItem) {
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sos_id: sosId,
-        provider_id: match.provider_id,
-        provider_label: match.provider_label,
-        part_code: match.part_code,
-        brand: match.brand,
-        mode: match.mode,
-        price: match.price,
-        distance_km: match.distance_km,
-        eta_mins: match.eta_mins,
-      }),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function updateOrderInDb(orderId: string, patch: Record<string, unknown>) {
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/orders/${orderId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchDashboardStats() {
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/dashboard/stats`);
-    if (!res.ok) throw new Error("Failed");
-    return await res.json();
-  } catch {
-    return {
-      active_providers: 6,
-      total_inventory_units: 33,
-      successful_rescues: 48,
-      open_sos_count: 1,
-      avg_rescue_mins: 38,
-      downtime_saved_hrs: 142,
-      estimated_savings_lakhs: 14.2,
-    };
   }
 }

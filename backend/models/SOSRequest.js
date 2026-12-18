@@ -13,8 +13,21 @@ const offerSchema = new mongoose.Schema(
     eta_mins: { type: Number, default: 26 },
     order_id: { type: String, default: null },
     gate_pass_otp: { type: String, default: null },
+    dispatch_photo_data: { type: String, default: null },
   },
   { _id: false, timestamps: true }
+);
+
+const broadcastDealerSchema = new mongoose.Schema(
+  {
+    dealer_id: String,
+    name: String,
+    phone: String,
+    distance_km: Number,
+    status: { type: String, default: "pinged" },
+    wa_link: String,
+  },
+  { _id: false }
 );
 
 const sosRequestSchema = new mongoose.Schema(
@@ -31,6 +44,8 @@ const sosRequestSchema = new mongoose.Schema(
     equivalents: { type: [String], default: [] },
     urgency: { type: String, default: "high" },
     status: { type: String, default: "open" },
+    broadcast_sent: { type: Boolean, default: false },
+    broadcast_dealers: { type: [broadcastDealerSchema], default: [] },
     offers: { type: [offerSchema], default: [] },
   },
   { timestamps: true }

@@ -104,12 +104,19 @@ async def verify_dispatch(
         sos_part_code=sos_part_code,
         photo_bytes=photo_bytes,
         mime_type=dispatch_photo.content_type or "image/jpeg",
+        filename=dispatch_photo.filename or "",
     )
 
 
 @app.get("/ai/cluster-heatmap", response_model=HeatmapResponse)
 def cluster_heatmap():
     return get_cluster_heatmap()
+
+
+@app.post("/ai/cluster-heatmap", response_model=HeatmapResponse)
+def cluster_heatmap_live(payload: Dict[str, Any] = Body(default={})):
+    sos_records = payload.get("sos_records") if isinstance(payload, dict) else None
+    return get_cluster_heatmap(sos_records)
 
 
 # --- Persistent Database Endpoints ---

@@ -100,6 +100,44 @@ def test_tfidf_semantic_match_without_code():
     assert data["matches"][0]["part_code"] == "E2E-X5ME1"
 
 
+def test_self_match_exclusion_and_anonymization():
+    payload = {
+        "requester_id": "fac-hingna-04",
+        "anonymize_factories": True,
+        "sos_specs": {
+            "part_name": "Deep Groove Ball Bearing",
+            "part_code": "6205-2RS",
+            "equivalents": ["FAG 6205-2RSR", "NTN 6205LLU"],
+        },
+        "requester_lat": 21.1167,
+        "requester_lng": 78.9833,
+        "radius_km": 10.0,
+    }
+    res = client.post("/ai/match", json=payload)
+    assert res.status_code == 200
+    matches = res.json()["matches"]
+    assert all(m["provider_id"] != "fac-hingna-04" for m in matches)
+    factory_matches = [m for m in matches if m["provider_type"] == "factory"]
+    if factory_matches:
+        assert factory_matches[0]["is_anonymized"] is True
+        assert "Verified" in factory_matches[0]["provider_label"]
+        assert factory_matches[0]["compatibility_notes"]
+
+
+def test_wrong_part_dispatch_rejection():
+    wrong_img = Path(__file__).resolve().parents[1] / "sample_data" / "wrong_part_demo.jpg"
+    with wrong_img.open("rb") as f:
+        res = client.post(
+            "/ai/verify-dispatch",
+            data={"sos_part_code": "6205-2RS"},
+            files={"dispatch_photo": ("wrong_part_demo.jpg", f, "image/jpeg")},
+        )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["verified"] is False
+    assert "B-52" in (data.get("detected_code") or "") or "B-52" in data["reason"]
+
+
 if __name__ == "__main__":
     test_match_cross_brand_default_nagpur_pool()
     test_match_triggers_pull_broadcast_when_empty()
@@ -107,4 +145,6 @@ if __name__ == "__main__":
     test_cluster_heatmap()
     test_dimension_and_slang_sos_parse()
     test_tfidf_semantic_match_without_code()
-    print("ALL 6 ENGINEER-2 TESTS PASSED")
+    test_self_match_exclusion_and_anonymization()
+    test_wrong_part_dispatch_rejection()
+    print("ALL 8 ENGINEER-2 TESTS PASSED")

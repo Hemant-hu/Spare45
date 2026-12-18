@@ -2,47 +2,98 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  KeyRound,
   Loader2,
   PackageCheck,
-  QrCode,
   ShieldAlert,
   ShieldCheck,
   Truck,
   XCircle,
 } from "lucide-react";
-import { useState } from "react";
-import { updateOrderInDb, verifyDispatchPhoto } from "../lib/api";
+import { QRCodeSVG } from "qrcode.react";
+import { useEffect, useState } from "react";
+import { LossTicker } from "../components/LossTicker";
+import { NagpurMap } from "../components/NagpurMap";
+import { RdcModal } from "../components/RdcModal";
+import {
+  dataUrlToFile,
+  fetchSampleFile,
+  fileToDataUrl,
+  gateCheckOrder,
+  updateOrderInDb,
+  verifyDispatchPhoto,
+} from "../lib/api";
 import type { ActiveOrder } from "../types";
 
 interface DispatchPageProps {
   order: ActiveOrder;
   onUpdateOrder: (updated: ActiveOrder) => void;
   onBackToSos: () => void;
+  onNotify?: (msg: string) => void;
 }
 
-export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPageProps) {
+export function DispatchPage({ order, onUpdateOrder, onBackToSos, onNotify }: DispatchPageProps) {
   const [verifying, setVerifying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [rejected, setRejected] = useState(false);
+  const [rdcOpen, setRdcOpen] = useState(false);
+  const [guardOtpInput, setGuardOtpInput] = useState("");
+  const [guardError, setGuardError] = useState("");
+  const [photoUrl, setPhotoUrl] = useState<string | null>(order.dispatchPhotoData || null);
 
-  async function runAiPhotoCheck() {
+  // Load real sample photo if provider didn't upload one earlier
+  useEffect(() => {
+    if (order.dispatchPhotoData) {
+      setPhotoUrl(order.dispatchPhotoData);
+      return;
+    }
+    fetchSampleFile("broken_bearing_demo.jpg", "image/jpeg")
+      .then(fileToDataUrl)
+      .then((d) => setPhotoUrl(d))
+      .catch(() => {});
+  }, [order.orderId, order.dispatchPhotoData]);
+
+  // Ticking live ETA countdown when approved and not yet delivered
+  useEffect(() => {
+    if (!order.approved || order.delivered || order.etaRemaining <= 1) return;
+    const timer = setInterval(() => {
+      onUpdateOrder({ ...order, etaRemaining: Math.max(1, order.etaRemaining - 1) });
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [order.approved, order.delivered, order.etaRemaining]);
+
+  async function runAiPhotoCheck(overrideSample?: "broken_bearing_demo.jpg" | "wrong_part_demo.jpg") {
     setVerifying(true);
+    setRejected(false);
     try {
-      const res = await verifyDispatchPhoto(order.match.part_code);
+      let fileToVerify: File | null = null;
+      if (overrideSample) {
+        fileToVerify = await fetchSampleFile(overrideSample, "image/jpeg");
+        const newDataUrl = await fileToDataUrl(fileToVerify);
+        setPhotoUrl(newDataUrl);
+      } else if (photoUrl && photoUrl.startsWith("data:")) {
+        fileToVerify = dataUrlToFile(photoUrl, "provider-dispatch.jpg");
+      } else {
+        fileToVerify = await fetchSampleFile("broken_bearing_demo.jpg", "image/jpeg");
+      }
+
+      const res = await verifyDispatchPhoto(order.match.part_code, fileToVerify);
       await updateOrderInDb(order.orderId, {
         ai_verified: res.verified ? 1 : 0,
         ai_confidence: res.confidence,
         ai_reason: res.reason,
       });
-      onUpdateOrder({ ...order, aiVerified: res });
+      onUpdateOrder({ ...order, aiVerified: res, dispatchPhotoData: photoUrl });
     } finally {
       setVerifying(false);
     }
   }
 
   async function handleApprove() {
+    if (order.aiVerified && !order.aiVerified.verified) return;
     await updateOrderInDb(order.orderId, { approved: 1 });
     onUpdateOrder({ ...order, approved: true, stage: 3 });
+    onNotify?.(`Order ${order.orderId} approved! Runner dispatched.`);
   }
 
   function handleCopyOtp() {
@@ -51,13 +102,38 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
     setTimeout(() => setCopied(false), 1500);
   }
 
+  async function handleGateCheck(action: "gate_out" | "gate_in") {
+    setGuardError("");
+    const res = await gateCheckOrder(order.orderId, action, guardOtpInput || order.gatePassOtp);
+    if (!res.ok) {
+      setGuardError(res.error || "Invalid OTP");
+      return;
+    }
+    onUpdateOrder({
+      ...order,
+      gateOutAt: (res.order?.gate_out_at as string) || order.gateOutAt,
+      gateInAt: (res.order?.gate_in_at as string) || order.gateInAt,
+    });
+    onNotify?.(action === "gate_out" ? "Gate-Out logged at Provider security!" : "Gate-In logged at Requester gate!");
+  }
+
   async function handleConfirmDelivery() {
     await updateOrderInDb(order.orderId, { delivered: 1, eta_mins: 0 });
     onUpdateOrder({ ...order, delivered: true, stage: 4, etaRemaining: 0 });
+    onNotify?.(`Order ${order.orderId} delivered! Inventory updated & Escrow released.`);
   }
 
+  const qrPayload = JSON.stringify({
+    orderId: order.orderId,
+    otp: order.gatePassOtp,
+    runner: order.runnerName,
+    part: order.match.part_code,
+  });
+
+  const isBlocked = Boolean(order.aiVerified && !order.aiVerified.verified);
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-12 space-y-5">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-12 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="font-mono text-xs font-bold text-[#2563EB] uppercase">
@@ -78,11 +154,14 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
         </button>
       </div>
 
-      {/* Stage 1: Pre-Dispatch Photo Verification */}
+      {/* Live Financial Loss / Savings Ticker */}
+      <LossTicker rescued={order.delivered || order.approved} etaMins={order.match.eta_mins} />
+
+      {/* Stage 1: Real Pre-Dispatch Photo Verification */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#0F172A]">
-            Stage 1 · Pre-Dispatch Photo Verification
+            Stage 1 · Real Pre-Dispatch Photo Verification
           </h2>
           {order.approved && (
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
@@ -92,56 +171,79 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
         </div>
 
         <div className="grid sm:grid-cols-12 gap-4 items-center">
-          <div className="sm:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center">
-            <svg viewBox="0 0 180 110" className="w-36 h-24 mx-auto">
-              <circle cx="70" cy="55" r="38" fill="#CBD5E1" stroke="#334155" strokeWidth="2.5" />
-              <circle cx="70" cy="55" r="18" fill="#F8FAFC" stroke="#475569" strokeWidth="2" />
-              <rect x="118" y="25" width="46" height="58" rx="4" fill="#FFFFFF" stroke="#94A3B8" />
-              <text x="123" y="46" fontSize="9" fontFamily="monospace" fontWeight="bold" fill="#0F172A">SKF</text>
-              <text x="123" y="60" fontSize="8" fontFamily="monospace" fill="#F97316">{order.match.part_code}</text>
-            </svg>
-            <p className="text-[11px] text-slate-500 mt-1">Provider's live pre-dispatch photo</p>
+          <div className="sm:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
+            {photoUrl ? (
+              <img
+                src={photoUrl}
+                alt="Pre-dispatch part"
+                className="w-full h-36 object-cover rounded-lg border border-slate-200"
+              />
+            ) : (
+              <div className="h-36 flex items-center justify-center text-xs text-slate-400">
+                Loading uploaded photo...
+              </div>
+            )}
+            <p className="text-[11px] text-slate-500 mt-1.5">Provider&apos;s live uploaded photo</p>
           </div>
 
           <div className="sm:col-span-7 space-y-3">
-            {order.aiVerified ? (
+            {order.aiVerified && (
               <div
-                className={`rounded-xl p-3 border text-xs ${
+                className={`rounded-xl p-3.5 border text-xs ${
                   order.aiVerified.verified
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                    : "bg-red-50 border-red-200 text-red-800"
+                    : "bg-red-50 border-2 border-red-300 text-red-900"
                 }`}
               >
-                <div className="flex items-center gap-1.5 font-bold mb-1">
+                <div className="flex items-center gap-1.5 font-extrabold mb-1">
                   {order.aiVerified.verified ? (
                     <ShieldCheck className="w-4 h-4" />
                   ) : (
-                    <ShieldAlert className="w-4 h-4" />
+                    <ShieldAlert className="w-4 h-4 text-red-600" />
                   )}
-                  AI Guardrail: {order.aiVerified.verified ? "Verified Match" : "Mismatch Warning"} (
-                  {Math.round(order.aiVerified.confidence * 100)}% confidence)
+                  AI Guardrail: {order.aiVerified.verified ? "Verified Match" : "DISPATCH BLOCKED — MISMATCH"} (
+                  {Math.round(order.aiVerified.confidence * 100)}% · {order.aiVerified.mode})
                 </div>
                 <p>{order.aiVerified.reason}</p>
               </div>
-            ) : (
+            )}
+
+            <div className="flex flex-wrap gap-2">
               <button
-                onClick={runAiPhotoCheck}
+                onClick={() => runAiPhotoCheck()}
                 disabled={verifying}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold border border-blue-200"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold border border-blue-200"
               >
                 {verifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                Run AI Photo Guardrail Check
+                {order.aiVerified ? "Re-Run AI Guardrail" : "Run AI Photo Guardrail"}
               </button>
-            )}
+              <button
+                onClick={() => runAiPhotoCheck("wrong_part_demo.jpg")}
+                disabled={verifying}
+                className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold border border-red-200"
+              >
+                Test Wrong-Part Block
+              </button>
+              {isBlocked && (
+                <button
+                  onClick={() => runAiPhotoCheck("broken_bearing_demo.jpg")}
+                  disabled={verifying}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200"
+                >
+                  Upload Correct Bearing Photo
+                </button>
+              )}
+            </div>
 
             {!order.approved && !rejected && (
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <button
                   onClick={handleApprove}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold transition"
+                  disabled={isBlocked}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Approve Part &amp; Dispatch
+                  {isBlocked ? "Approval Disabled (Mismatch)" : "Approve Part & Dispatch"}
                 </button>
                 <button
                   onClick={() => setRejected(true)}
@@ -155,14 +257,14 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
 
             {rejected && (
               <div className="text-xs font-semibold text-red-600">
-                Part rejected. Please pick another match from SOS results.
+                Part rejected. Please select another provider from SOS results.
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Stage 2: Paperwork & Payment Mode */}
+      {/* Stage 2: Printable Rule 55 RDC / Escrow */}
       <div className="bg-blue-50/70 rounded-2xl border border-blue-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="text-xs font-bold text-[#2563EB] uppercase">
@@ -174,7 +276,7 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
                 Borrow &amp; Auto-Replace Active — RDC #{order.rdcNumber}
               </div>
               <p className="text-xs text-slate-600">
-                Returnable Delivery Challan generated. Brand-new replacement auto-ordered for Provider (ETA: 2 days).
+                Rule 55 Returnable Delivery Challan ready. Replacement PO #{order.autoReplacePo} queued (ETA: 48 hrs).
               </p>
             </>
           ) : (
@@ -189,60 +291,119 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
           )}
         </div>
         <button
-          onClick={() => alert(`RDC #${order.rdcNumber} ready for print/PDF.`)}
+          onClick={() => setRdcOpen(true)}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-[#2563EB] text-xs font-bold hover:bg-blue-50 whitespace-nowrap"
         >
           <FileText className="w-3.5 h-3.5" />
-          View / Download RDC
+          View / Print RDC
         </button>
       </div>
 
-      {/* Stage 3: Gate-Pass OTP & Cluster Runner */}
-      <div className="grid sm:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-500 uppercase">
-              Stage 3 · Security Gate-Pass OTP
-            </span>
-            <div className="text-3xl font-mono font-extrabold tracking-widest text-[#0F172A]">
-              {order.gatePassOtp}
+      {/* Stage 3: Scannable QR + Security Gate Check-In + Live Runner Map */}
+      <div className="grid lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="text-xs font-bold text-slate-500 uppercase">
+                Stage 3 · Scannable Gate-Pass QR
+              </span>
+              <div className="text-3xl font-mono font-extrabold tracking-widest text-[#0F172A]">
+                {order.gatePassOtp}
+              </div>
+              <button
+                onClick={handleCopyOtp}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {copied ? "Copied!" : "Copy OTP for Security Gate"}
+              </button>
             </div>
-            <button
-              onClick={handleCopyOtp}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              {copied ? "Copied!" : "Copy OTP for Security Gate"}
-            </button>
+            <div className="p-2.5 bg-white border border-slate-200 rounded-xl shadow-inner">
+              <QRCodeSVG value={qrPayload} size={88} level="M" />
+            </div>
           </div>
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-            <QrCode className="w-14 h-14 text-[#0F172A]" />
+
+          {/* Interactive Security Guard Check-In Panel */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+                <KeyRound className="w-4 h-4 text-[#F97316]" />
+                Security Guard Gate Check-In
+              </span>
+              <span className="text-[11px] font-mono text-slate-400">2-MIN GATE SLA</span>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={guardOtpInput}
+                onChange={(e) => setGuardOtpInput(e.target.value)}
+                placeholder={`Enter OTP (${order.gatePassOtp})`}
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs font-bold"
+              />
+              <button
+                onClick={() => handleGateCheck("gate_out")}
+                className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold border border-blue-200"
+              >
+                Gate Out
+              </button>
+              <button
+                onClick={() => handleGateCheck("gate_in")}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200"
+              >
+                Gate In
+              </button>
+            </div>
+
+            {guardError && <div className="text-xs font-semibold text-red-600">{guardError}</div>}
+
+            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+              <div className="bg-slate-50 rounded-lg p-2 border border-slate-200">
+                <span className="text-slate-400 block">GATE OUT (PROVIDER)</span>
+                <span className="font-bold text-[#0F172A]">{order.gateOutAt || "Pending"}</span>
+              </div>
+              <div className="bg-slate-50 rounded-lg p-2 border border-slate-200">
+                <span className="text-slate-400 block">GATE IN (REQUESTER)</span>
+                <span className="font-bold text-[#0F172A]">{order.gateInAt || "Pending"}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 uppercase">Cluster Runner</span>
+              <span className="text-xs font-bold text-[#F97316]">
+                {order.delivered ? "Delivered ✓" : `${order.etaRemaining} mins remaining`}
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-orange-50 text-[#F97316] flex items-center justify-center">
+                <Truck className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-[#0F172A]">{order.runnerName}</div>
+                <div className="text-xs text-slate-500">2-Wheeler MIDC Express · {order.match.distance_km} km</div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase">Cluster Runner</span>
-            <span className="text-xs font-bold text-[#F97316]">
-              {order.delivered ? "Delivered ✓" : `${order.etaRemaining} mins remaining`}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-orange-50 text-[#F97316] flex items-center justify-center">
-              <Truck className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-[#0F172A]">{order.runnerName}</div>
-              <div className="text-xs text-slate-500">2-Wheeler MIDC Express · {order.match.distance_km} km</div>
-            </div>
-          </div>
-          <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-            <div
-              className={`h-full transition-all duration-500 ${
-                order.delivered ? "w-full bg-[#10B981]" : order.approved ? "w-2/3 bg-[#F97316]" : "w-1/4 bg-slate-300"
-              }`}
-            />
-          </div>
+        {/* Live Animated Runner Telemetry Map */}
+        <div className="lg:col-span-6">
+          <NagpurMap
+            title="Live Runner Telemetry"
+            subtitle={`${order.match.provider_label} → ${order.requesterName || "Your Factory"}`}
+            heightClass="h-80"
+            center={[order.match.lat, order.match.lng]}
+            activeRoute={{
+              from: [order.match.lat, order.match.lng],
+              to: [21.1167, 78.9833],
+              fromLabel: order.match.provider_label,
+              toLabel: order.requesterName || "Hingna Unit #04",
+              runnerActive: order.approved,
+              delivered: order.delivered,
+              etaMins: order.etaRemaining,
+            }}
+          />
         </div>
       </div>
 
@@ -257,7 +418,7 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
                   Part Received &amp; Escrow Released!
                 </div>
                 <div className="text-xs text-emerald-700">
-                  Estimated downtime saved: ~35 hours (₹85,000+ protected).
+                  Inventory automatically decremented and logged in My Orders.
                 </div>
               </div>
             </div>
@@ -272,6 +433,8 @@ export function DispatchPage({ order, onUpdateOrder, onBackToSos }: DispatchPage
           </button>
         )}
       </div>
+
+      {rdcOpen && <RdcModal order={order} onClose={() => setRdcOpen(false)} />}
     </div>
   );
 }

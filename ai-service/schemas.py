@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -25,6 +25,9 @@ class SOSParseResponse(BaseModel):
     part_code: str
     brand: str
     specs: str
+    technical_specs: Dict[str, str] = Field(default_factory=dict)
+    compatibility_notes: str = ""
+    risk_level: str = Field(default="drop-in_safe", description="drop-in_safe | check_tolerance | manual_verify")
     equivalents: List[str] = Field(default_factory=list)
     urgency: str = Field(default="high", description="critical | high | normal")
     confidence: float = Field(default=0.9, ge=0.0, le=1.0)
@@ -49,9 +52,11 @@ class InventoryPoolItem(BaseModel):
 
 class MatchRequest(BaseModel):
     sos_specs: dict = Field(..., description="Parsed SOS object with part_code, part_name, equivalents")
+    requester_id: Optional[str] = Field(default=None, description="Exclude inventory owned by this factory")
     requester_lat: float = Field(default=21.1167, description="Default: Hingna MIDC, Nagpur")
     requester_lng: float = Field(default=78.9833, description="Default: Hingna MIDC, Nagpur")
     radius_km: float = Field(default=10.0, gt=0)
+    anonymize_factories: bool = Field(default=True, description="Mask factory names in Blind Private Index results")
     inventory_pool: List[InventoryPoolItem] = Field(default_factory=list)
 
 
@@ -59,6 +64,7 @@ class MatchResultItem(BaseModel):
     provider_id: str
     provider_label: str
     provider_type: str
+    is_anonymized: bool = False
     part_name: str
     part_code: str
     brand: str
@@ -70,6 +76,9 @@ class MatchResultItem(BaseModel):
     price: float
     lat: float
     lng: float
+    technical_specs: Dict[str, str] = Field(default_factory=dict)
+    compatibility_notes: str = ""
+    risk_level: str = "drop-in_safe"
 
 
 class MatchResponse(BaseModel):

@@ -5,6 +5,7 @@ import {
   Bell,
   ChevronDown,
   History,
+  MonitorPlay,
   Upload,
   Zap,
 } from "lucide-react";
@@ -130,12 +131,25 @@ export function Navbar({
           {/* Right Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <button
+              onClick={() => onNavigate(activePage === "demo" ? "home" : "demo")}
+              title="1-Click Judge Split-Screen Demo Mode"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap transition ${
+                activePage === "demo"
+                  ? "bg-[#0F172A] text-white border-[#0F172A]"
+                  : "bg-blue-50 text-[#2563EB] border-blue-200 hover:bg-blue-100"
+              }`}
+            >
+              <MonitorPlay className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Demo Mode</span>
+            </button>
+
+            <button
               onClick={onToggleRole}
               title="Switch between Requester and Provider view"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">
+              <span className="hidden xl:inline">
                 {role === "requester" ? "Requester" : "Provider"}
               </span>
             </button>

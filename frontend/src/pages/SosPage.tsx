@@ -2,19 +2,33 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  ExternalLink,
   Keyboard,
   Loader2,
+  Lock,
   Mic,
   Radio,
   Search,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { LossTicker } from "../components/LossTicker";
 import { NagpurMap } from "../components/NagpurMap";
-import { createSosInDb, matchParts, parseSos } from "../lib/api";
+import {
+  createSosInDb,
+  fetchSampleFile,
+  matchParts,
+  parseSos,
+  respondToSos,
+  triggerPullBroadcast,
+} from "../lib/api";
 import type {
   AccountProfile,
+  BroadcastResponse,
   ClusterZone,
   LiveOffer,
   MatchResultItem,
@@ -29,7 +43,13 @@ interface SosPageProps {
   initialMatches?: MatchResultItem[];
   notifications?: OfferNotification[];
   onAcceptNotification?: (notif: OfferNotification) => void;
-  onSelectMatch: (sos: SOSParseResponse, match: MatchResultItem, existingOffer?: LiveOffer, sosId?: string | null) => void;
+  onSelectMatch: (
+    sos: SOSParseResponse,
+    match: MatchResultItem,
+    existingOffer?: LiveOffer,
+    sosId?: string | null
+  ) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export function SosPage({
@@ -40,16 +60,19 @@ export function SosPage({
   notifications = [],
   onAcceptNotification,
   onSelectMatch,
+  onNotify,
 }: SosPageProps) {
   const [tab, setTab] = useState<"photo" | "voice" | "text">("text");
   const [textQuery, setTextQuery] = useState("Line stopped urgent need SKF 6205-2RS bearing");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [radiusKm, setRadiusKm] = useState(10);
   const [loading, setLoading] = useState(false);
   const [sosResult, setSosResult] = useState<SOSParseResponse | null>(initialSos);
   const [matches, setMatches] = useState<MatchResultItem[]>(initialMatches);
   const [activeSosId, setActiveSosId] = useState<string | null>(null);
-  const [broadcastSent, setBroadcastSent] = useState(false);
+  const [expandedSpecId, setExpandedSpecId] = useState<string | null>(null);
+  const [broadcastData, setBroadcastData] = useState<BroadcastResponse | null>(null);
   const [recording, setRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<string>("");
@@ -61,23 +84,38 @@ export function SosPage({
 
   const coords = { lat: currentAccount.lat, lng: currentAccount.lng };
 
-  async function handleSearch(overrideText?: string, overrideAudio?: Blob | null) {
+  async function handleSearch(overrideText?: string, overrideAudio?: Blob | null, overrideImage?: File | null) {
     setLoading(true);
-    setBroadcastSent(false);
+    setBroadcastData(null);
     try {
-      const textToSend = overrideText ?? (tab === "text" ? textQuery : tab === "voice" ? transcriptRef.current || undefined : undefined);
+      const textToSend =
+        overrideText ??
+        (tab === "text" ? textQuery : tab === "voice" ? transcriptRef.current || undefined : undefined);
+      const imgToSend = overrideImage ?? (tab === "photo" ? photoFile : null);
       const parsed = await parseSos({
         text: textToSend,
-        image: tab === "photo" ? photoFile : null,
+        image: imgToSend,
         audio: overrideAudio ?? (tab === "voice" ? audioBlob : null),
       });
       setSosResult(parsed);
       const sosId = await createSosInDb(parsed, currentAccount);
       setActiveSosId(sosId);
-      const matchRes = await matchParts(parsed, coords, radiusKm);
+      const matchRes = await matchParts(parsed, coords, radiusKm, currentAccount.id);
       setMatches(matchRes.matches);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleTryRealBearingPhoto() {
+    try {
+      const file = await fetchSampleFile("broken_bearing_demo.jpg", "image/jpeg");
+      setTab("photo");
+      setPhotoFile(file);
+      setPhotoPreviewUrl(URL.createObjectURL(file));
+      await handleSearch(undefined, null, file);
+    } catch {
+      onNotify?.("Could not load sample bearing photo—check backend connection.");
     }
   }
 
@@ -89,12 +127,10 @@ export function SosPage({
       setVoiceStatus("Processing voice note...");
       return;
     }
-
     if (!navigator.mediaDevices?.getUserMedia) {
-      setVoiceStatus("Microphone not supported in this browser. Use Demo Voice Note below.");
+      setVoiceStatus("Microphone not supported. Use Demo Voice Note below.");
       return;
     }
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -102,7 +138,6 @@ export function SosPage({
       transcriptRef.current = "";
       setLiveTranscript("");
 
-      // Start browser SpeechRecognition in parallel for instant accurate transcript
       const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRec) {
         const rec = new SpeechRec();
@@ -111,9 +146,7 @@ export function SosPage({
         rec.continuous = true;
         rec.onresult = (ev: any) => {
           let full = "";
-          for (let i = 0; i < ev.results.length; i++) {
-            full += ev.results[i][0].transcript + " ";
-          }
+          for (let i = 0; i < ev.results.length; i++) full += ev.results[i][0].transcript + " ";
           transcriptRef.current = full.trim();
           setLiveTranscript(transcriptRef.current);
         };
@@ -149,17 +182,42 @@ export function SosPage({
     handleSearch(demoVoice);
   }
 
+  async function handleLiveBroadcast() {
+    if (!activeSosId) return;
+    const res = await triggerPullBroadcast(activeSosId);
+    if (res) {
+      setBroadcastData(res);
+      onNotify?.(`Live Pull Broadcast sent to ${res.pinged_count} unindexed dealers!`);
+    }
+  }
+
+  async function handleSimulateDealerReply() {
+    if (!activeSosId || !sosResult) return;
+    await respondToSos(
+      activeSosId,
+      { id: "dlr-unindexed-01", name: "Ambika Bearings & Mill Store (Hingna)", cluster: "Hingna MIDC, Nagpur" },
+      { mode: "buy", price: 640, part_code: sosResult.part_code, brand: sosResult.brand }
+    );
+    onNotify?.("Dealer replied! Check Live Provider Replies or Bell notifications.");
+  }
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-12">
-      <div className="mb-6">
-        <h1 className="text-2xl font-extrabold text-[#0F172A]">Emergency Breakdown SOS</h1>
-        <p className="text-sm text-slate-500">
-          Snap a broken part, speak in Hindi/Marathi/English, or enter a part code.
-        </p>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-12 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-[#0F172A]">
+            Emergency Breakdown SOS · {currentAccount.name}
+          </h1>
+          <p className="text-sm text-slate-500">
+            Snap a broken part, speak in Hindi/Marathi/English, or enter a part code.
+          </p>
+        </div>
       </div>
 
+      {/* Real-Time Production Line-Down Loss Ticker */}
+      {sosResult && <LossTicker rescued={false} ratePerMin={420} />}
+
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Input + AI Banner + Matches */}
         <div className="lg:col-span-7 space-y-5 order-2 lg:order-1">
           {/* SOS Input Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -187,26 +245,38 @@ export function SosPage({
 
             {tab === "photo" && (
               <div className="space-y-3">
-                <label className="block border-2 border-dashed border-slate-300 hover:border-[#F97316] rounded-xl p-6 text-center cursor-pointer transition bg-slate-50">
-                  <Camera className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                <label className="block border-2 border-dashed border-slate-300 hover:border-[#F97316] rounded-xl p-5 text-center cursor-pointer transition bg-slate-50">
+                  {photoPreviewUrl ? (
+                    <img
+                      src={photoPreviewUrl}
+                      alt="Broken part preview"
+                      className="w-44 h-28 object-cover rounded-lg mx-auto mb-2 border border-slate-200"
+                    />
+                  ) : (
+                    <Camera className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                  )}
                   <p className="text-sm font-semibold text-slate-700">
                     {photoFile ? photoFile.name : "Upload or capture photo of broken part / nameplate"}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">JPG, PNG supported</p>
+                  <p className="text-xs text-slate-400 mt-1">Sent directly to Gemini Vision</p>
                   <input
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setPhotoFile(f);
+                      setPhotoPreviewUrl(f ? URL.createObjectURL(f) : null);
+                    }}
                   />
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => handleSearch("Broken SKF 6205-2RS bearing")}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-medium text-slate-700"
+                    onClick={handleTryRealBearingPhoto}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-orange-50 border border-orange-200 hover:bg-orange-100 font-bold text-[#F97316]"
                   >
-                    Demo: Broken SKF Bearing
+                    Try Real Broken Bearing Photo
                   </button>
                   <button
                     type="button"
@@ -254,11 +324,11 @@ export function SosPage({
                   rows={2}
                   value={textQuery}
                   onChange={(e) => setTextQuery(e.target.value)}
-                  placeholder="e.g. SKF 6205 bearing urgent, B-52 belt, 24V sensor..."
+                  placeholder="e.g. SKF 6205 bearing urgent, 25x52x15mm, B-52 patta..."
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#F97316]"
                 />
                 <div className="flex flex-wrap gap-2">
-                  {["SKF 6205-2RS bearing", "Fenner B-52 V-Belt", "Omron 24V proximity sensor"].map((preset) => (
+                  {["SKF 6205-2RS bearing", "25x52x15 bearing", "Fenner B-52 V-Belt", "Omron 24V proximity sensor"].map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -303,7 +373,7 @@ export function SosPage({
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB] uppercase">
                   <Sparkles className="w-3.5 h-3.5" />
-                  AI Identified ({Math.round(sosResult.confidence * 100)}% confidence · {sosResult.mode})
+                  AI Identified ({Math.round(sosResult.confidence * 100)}% · {sosResult.mode})
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold uppercase">
                   {sosResult.urgency}
@@ -320,7 +390,7 @@ export function SosPage({
               <div className="text-xs text-slate-600">{sosResult.specs}</div>
               {sosResult.equivalents.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] font-semibold text-slate-500">Compatible Equivalents:</span>
+                  <span className="text-[11px] font-semibold text-slate-500">Drop-In Equivalents:</span>
                   {sosResult.equivalents.map((eq) => (
                     <span
                       key={eq}
@@ -334,7 +404,7 @@ export function SosPage({
             </div>
           )}
 
-          {/* Live Replies from Other Accounts (persisted via DB notifications) */}
+          {/* Live Replies from Other Accounts */}
           {notifications.length > 0 && (
             <div className="space-y-2.5">
               <h2 className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
@@ -381,71 +451,152 @@ export function SosPage({
                 <h2 className="text-sm font-bold text-[#0F172A]">
                   Nearby Matches ({matches.length}) {activeSosId ? `· ${activeSosId}` : ""}
                 </h2>
-                <span className="text-xs text-slate-500">Sorted by spec match &amp; ETA</span>
+                <span className="text-xs text-slate-500">Self-inventory excluded · Blind Index</span>
               </div>
 
-              {matches.map((m) => (
-                <div
-                  key={m.provider_id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-orange-300 transition"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[#0F172A] text-sm">{m.provider_label}</span>
-                      <span className="text-xs text-slate-500 font-medium">({m.distance_km} km)</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {Math.round(m.match_score * 100)}% {m.match_type === "exact" ? "Exact Match" : "Equivalent"}
-                      </span>
-
-                      {m.mode === "borrow_replace" ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#2563EB] font-semibold border border-blue-200">
-                          Borrow &amp; Auto-Replace
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                          Buy Now · ₹{m.price}
-                        </span>
-                      )}
-
-                      <span className="font-mono text-slate-600 font-semibold">
-                        {m.brand} {m.part_code}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F97316]">
-                      <Clock className="w-3.5 h-3.5" />
-                      Estimated delivery: ~{m.eta_mins} mins
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={() => onSelectMatch(sosResult, m, undefined, activeSosId)}
-                    className="px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition"
+              {matches.map((m) => {
+                const isExpanded = expandedSpecId === m.provider_id;
+                return (
+                  <div
+                    key={m.provider_id}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 hover:border-orange-300 transition"
                   >
-                    Request &amp; Verify
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {m.is_anonymized && <Lock className="w-3.5 h-3.5 text-[#2563EB]" />}
+                          <span className="font-bold text-[#0F172A] text-sm">{m.provider_label}</span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {Math.round(m.match_score * 100)}% {m.match_type === "exact" ? "Exact Match" : "Equivalent"}
+                          </span>
+
+                          {m.mode === "borrow_replace" ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#2563EB] font-semibold border border-blue-200">
+                              Borrow &amp; Auto-Replace
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                              Buy Now · ₹{m.price}
+                            </span>
+                          )}
+
+                          <span className="font-mono text-slate-600 font-semibold">
+                            {m.brand} {m.part_code}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#F97316]">
+                            <Clock className="w-3.5 h-3.5" /> ~{m.eta_mins} mins
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSpecId(isExpanded ? null : m.provider_id)}
+                            className="inline-flex items-center gap-1 font-bold text-[#2563EB] hover:underline"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Spec Equivalence Proof
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => onSelectMatch(sosResult, m, undefined, activeSosId)}
+                        className="px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition"
+                      >
+                        Request &amp; Verify
+                      </button>
+                    </div>
+
+                    {/* Side-by-Side Technical Spec Equivalence Proof */}
+                    {isExpanded && (
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#0F172A]">Engineering Tolerance Comparison</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              m.risk_level === "drop-in_safe"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {m.risk_level?.replace("_", " ") || "drop-in safe"}
+                          </span>
+                        </div>
+                        <p className="text-slate-600">{m.compatibility_notes}</p>
+                        {m.technical_specs && Object.keys(m.technical_specs).length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                            {Object.entries(m.technical_specs).map(([k, v]) => (
+                              <div key={k} className="bg-white rounded-lg border border-slate-200 p-2">
+                                <div className="text-[10px] uppercase text-slate-400 font-bold">
+                                  {k.replace(/_/g, " ")}
+                                </div>
+                                <div className="font-mono font-semibold text-[#0F172A]">{v}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Real Live Pull Broadcast */}
+              <div className="bg-slate-100 rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+                    <p className="text-xs text-slate-600">
+                      Need unindexed local shops? Broadcast an instant WhatsApp SOS to nearby Nagpur dealers.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleLiveBroadcast}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-[#0F172A] whitespace-nowrap"
+                  >
+                    <Radio className="w-3.5 h-3.5 text-[#F97316]" />
+                    {broadcastData ? `Pinged ${broadcastData.pinged_count} Dealers ✓` : "Send Live Pull Broadcast"}
                   </button>
                 </div>
-              ))}
 
-              {/* Live Pull Broadcast Fallback */}
-              <div className="bg-slate-100 rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
-                  <p className="text-xs text-slate-600">
-                    Need more options or faster pickup? Ping unindexed local dealers &amp; repair shops right now.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setBroadcastSent(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-[#0F172A] whitespace-nowrap"
-                >
-                  <Radio className="w-3.5 h-3.5 text-[#F97316]" />
-                  {broadcastSent ? "Broadcast Sent to 12 Dealers ✓" : "Send Live Pull Broadcast"}
-                </button>
+                {broadcastData && (
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 text-xs">
+                    <div className="font-bold text-[#0F172A]">WhatsApp Alert Sent to Unindexed Dealers:</div>
+                    <div className="font-mono text-[11px] bg-slate-50 p-2 rounded border border-slate-200 text-slate-700">
+                      {broadcastData.whatsapp_message}
+                    </div>
+                    <div className="space-y-1.5">
+                      {broadcastData.dealers.map((d) => (
+                        <div key={d.dealer_id} className="flex items-center justify-between gap-2">
+                          <span className="text-slate-700 font-medium">
+                            {d.name} ({d.distance_km} km)
+                          </span>
+                          <a
+                            href={d.wa_link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline"
+                          >
+                            Open WhatsApp <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSimulateDealerReply}
+                      className="w-full py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold"
+                    >
+                      Simulate Instant Dealer Reply (₹640 · Ready Now)
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -455,6 +606,8 @@ export function SosPage({
         <div className="lg:col-span-5 order-1 lg:order-2">
           <NagpurMap
             matches={matches}
+            center={[currentAccount.lat, currentAccount.lng]}
+            requesterLabel={currentAccount.name}
             title="Live Cluster Match Map"
             subtitle={`${cluster} · ${radiusKm} km search radius`}
             heightClass="h-56 lg:h-80"
