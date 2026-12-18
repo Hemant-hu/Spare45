@@ -35,11 +35,11 @@ interface NavbarProps {
 
 export function Spare45Logo() {
   return (
-    <div className="flex items-center gap-2 select-none">
-      <div className="w-8 h-8 rounded-full bg-[#0F172A] flex items-center justify-center shadow-sm relative">
-        <Zap className="w-4 h-4 text-[#F97316] fill-[#F97316]" />
+    <div className="flex items-center gap-1.5 sm:gap-2 select-none">
+      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0F172A] flex items-center justify-center shadow-sm relative shrink-0">
+        <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F97316] fill-[#F97316]" />
       </div>
-      <span className="text-lg font-extrabold tracking-tight">
+      <span className="text-base sm:text-lg font-extrabold tracking-tight">
         <span className="text-[#0F172A]">Spare</span>
         <span className="text-[#F97316]">45</span>
       </span>
@@ -72,15 +72,15 @@ export function Navbar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 w-full">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Logo + Active Account Switcher */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button onClick={() => onNavigate("home")} className="focus:outline-none shrink-0">
               <Spare45Logo />
             </button>
-            <div className="relative flex items-center">
-              <span className="w-6 h-6 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-[10px] font-extrabold text-[#2563EB] absolute left-1.5 pointer-events-none">
+            <div className="relative flex items-center min-w-0">
+              <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-[9px] sm:text-[10px] font-extrabold text-[#2563EB] absolute left-1 sm:left-1.5 pointer-events-none">
                 {currentAccount.shortCode}
               </span>
               <select
@@ -90,7 +90,7 @@ export function Navbar({
                   if (found) onAccountChange(found);
                 }}
                 aria-label="Switch active factory account"
-                className="appearance-none bg-slate-100 hover:bg-slate-200/70 text-xs font-semibold text-slate-800 pl-9 pr-7 py-1.5 rounded-full border border-slate-200 cursor-pointer max-w-[165px] sm:max-w-[210px] truncate focus:outline-none"
+                className="appearance-none bg-slate-100 hover:bg-slate-200/70 text-[11px] sm:text-xs font-semibold text-slate-800 pl-7 sm:pl-9 pr-6 sm:pr-7 py-1.5 rounded-full border border-slate-200 cursor-pointer w-full max-w-[125px] sm:max-w-[210px] truncate focus:outline-none"
               >
                 {ACCOUNTS.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -98,7 +98,7 @@ export function Navbar({
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 pointer-events-none" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-2 sm:right-2.5 pointer-events-none" />
             </div>
           </div>
 
@@ -128,11 +128,11 @@ export function Navbar({
           </nav>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={onToggleRole}
               title="Switch between Requester and Provider view"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
               <span className="hidden xl:inline">
@@ -142,17 +142,18 @@ export function Navbar({
 
             <button
               onClick={() => onNavigate("sos")}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shadow-sm transition"
+              className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shadow-sm transition"
             >
               <Zap className="w-3.5 h-3.5 fill-white" />
-              <span>Emergency SOS</span>
+              <span className="sm:hidden">SOS</span>
+              <span className="hidden sm:inline">Emergency SOS</span>
             </button>
 
             <div className="relative">
               <button
                 onClick={() => setNotifOpen((o) => !o)}
                 aria-label="Notifications"
-                className="relative p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                className="relative p-1.5 sm:p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
               >
                 <Bell className="w-4 h-4" />
                 {totalBadge > 0 && (
@@ -163,7 +164,7 @@ export function Navbar({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
                     <span className="text-xs font-extrabold text-[#0F172A] uppercase tracking-wide">
                       Notifications · {currentAccount.shortCode}
@@ -267,7 +268,7 @@ export function Navbar({
             <button
               key={tab.id}
               onClick={() => onNavigate(tab.id)}
-              className={`relative flex flex-col items-center justify-center min-w-[64px] py-1 rounded-lg text-[11px] font-semibold ${
+              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold ${
                 active ? "text-[#F97316]" : "text-slate-500"
               }`}
             >

@@ -253,7 +253,7 @@ export function SosPage({
       {sosResult && <LossTicker rescued={false} ratePerMin={420} />}
 
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-5 order-2 lg:order-1">
+        <div className="lg:col-span-7 min-w-0 space-y-5 order-2 lg:order-1">
           {/* SOS Input Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
             <div className="grid grid-cols-3 gap-2 bg-slate-100 p-1 rounded-xl">
@@ -651,7 +651,7 @@ export function SosPage({
         </div>
 
         {/* Right: Interactive Nagpur Map */}
-        <div className="lg:col-span-5 order-1 lg:order-2">
+        <div className="lg:col-span-5 min-w-0 order-1 lg:order-2">
           <NagpurMap
             matches={matches}
             center={[currentAccount.lat, currentAccount.lng]}
