@@ -4,6 +4,7 @@ import type {
   AccountSessionState,
   BroadcastResponse,
   DashboardStats,
+  FindPartInRackResponse,
   HeatmapResponse,
   InboxSosItem,
   IngestedPartItem,
@@ -13,6 +14,7 @@ import type {
   MatchResultItem,
   OfferNotification,
   SOSParseResponse,
+  ScanShelfResponse,
   VerifyDispatchResponse,
 } from "../types";
 
@@ -310,6 +312,82 @@ export async function matchParts(
           risk_level: sos.risk_level || "drop-in_safe",
           technical_specs: sos.technical_specs,
         },
+      ],
+    };
+  }
+}
+
+export async function findPartInRack(params: {
+  partQuery: string;
+  rackPhoto: File;
+  referencePhoto?: File | null;
+}): Promise<FindPartInRackResponse> {
+  try {
+    const form = new FormData();
+    form.append("part_query", params.partQuery);
+    form.append("rack_photo", params.rackPhoto);
+    if (params.referencePhoto) {
+      form.append("reference_photo", params.referencePhoto);
+    }
+    const res = await fetch(`${API_BASE_URL}/api/ai/find-part-in-rack`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        detail = errJson?.detail || errJson?.error || detail;
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new Error(detail);
+    }
+    return await res.json();
+  } catch (err) {
+    const isTimeout =
+      err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError");
+    const errText = isTimeout
+      ? "Request timed out after 15s (Gemini busy or slow network)."
+      : err instanceof Error
+      ? err.message
+      : "Failed to reach backend AI service.";
+    return {
+      found: false,
+      matched_part: "",
+      confidence: 0,
+      visible_label: "",
+      location_description: "",
+      bounding_box: null,
+      mode: "fallback",
+      message: "Part not identified. Scan another rack.",
+      error: errText,
+    };
+  }
+}
+
+export async function scanShelfPhoto(file: File): Promise<ScanShelfResponse> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${API_BASE_URL}/api/ai/scan-shelf`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    const isTimeout =
+      err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      items: [],
+      mode: "fallback",
+      warnings: [
+        isTimeout
+          ? "Shelf scan timed out after 15s. Enter part details manually and click the photo to pin."
+          : "Could not reach Gemini Vision service. Enter part details manually below and tap the photo to place a location pin.",
       ],
     };
   }

@@ -9,7 +9,9 @@ import {
   Keyboard,
   Loader2,
   Lock,
+  MapPin,
   Mic,
+  Package,
   Radio,
   Search,
   ShieldCheck,
@@ -18,6 +20,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { LossTicker } from "../components/LossTicker";
 import { NagpurMap } from "../components/NagpurMap";
+import { PhotoPinCanvas } from "../components/PhotoPinCanvas";
 import {
   createSosInDb,
   fetchSampleFile,
@@ -26,6 +29,8 @@ import {
   respondToSos,
   triggerPullBroadcast,
 } from "../lib/api";
+import { findLocalVerifiedMatches } from "../lib/storekeeperSearch";
+import { collectStorekeeperUnit, loadStorekeeperItems } from "../lib/storekeeperStorage";
 import type {
   AccountProfile,
   BroadcastResponse,
@@ -35,6 +40,7 @@ import type {
   OfferNotification,
   SOSParseResponse,
   SosDraft,
+  StorekeeperItem,
 } from "../types";
 
 interface SosPageProps {
@@ -86,6 +92,8 @@ export function SosPage({
   const [broadcastData, setBroadcastData] = useState<BroadcastResponse | null>(
     draft?.broadcastData ?? null
   );
+  const [localStockMatch, setLocalStockMatch] = useState<StorekeeperItem | null>(null);
+  const [localCollectedMsg, setLocalCollectedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSos) setSosResult(initialSos);
@@ -116,9 +124,22 @@ export function SosPage({
 
   const coords = { lat: currentAccount.lat, lng: currentAccount.lng };
 
+  async function proceedExternalSos(parsed: SOSParseResponse) {
+    setLocalStockMatch(null);
+    const sosId = await createSosInDb(parsed, currentAccount);
+    setActiveSosId(sosId);
+    if (sosId) {
+      onNotify?.(`SOS ${sosId} sent to all other factories (excluding ${currentAccount.name})!`);
+    }
+    const matchRes = await matchParts(parsed, coords, radiusKm, currentAccount.id);
+    setMatches(matchRes.matches);
+  }
+
   async function handleSearch(overrideText?: string, overrideAudio?: Blob | null, overrideImage?: File | null) {
     setLoading(true);
     setBroadcastData(null);
+    setLocalStockMatch(null);
+    setLocalCollectedMsg(null);
     try {
       const textToSend =
         overrideText ??
@@ -130,13 +151,43 @@ export function SosPage({
         audio: overrideAudio ?? (tab === "voice" ? audioBlob : null),
       });
       setSosResult(parsed);
-      const sosId = await createSosInDb(parsed, currentAccount);
-      setActiveSosId(sosId);
-      if (sosId) {
-        onNotify?.(`SOS ${sosId} sent to all other factories (excluding ${currentAccount.name})!`);
+
+      // Check current factory's verified local storekeeper inventory BEFORE external SOS
+      const localItems = loadStorekeeperItems(currentAccount.id);
+      const localMatches = findLocalVerifiedMatches(localItems, parsed);
+      if (localMatches.length > 0) {
+        setLocalStockMatch(localMatches[0]);
+        setMatches([]);
+        setActiveSosId(null);
+        onNotify?.(
+          `Found ${localMatches[0].partCode} inside ${currentAccount.name} — external broadcast paused.`
+        );
+        return;
       }
-      const matchRes = await matchParts(parsed, coords, radiusKm, currentAccount.id);
-      setMatches(matchRes.matches);
+
+      await proceedExternalSos(parsed);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleCollectLocally() {
+    if (!localStockMatch) return;
+    const { updated } = collectStorekeeperUnit(currentAccount.id, localStockMatch.id);
+    if (updated) {
+      setLocalStockMatch(updated);
+      setLocalCollectedMsg(
+        `Collected 1 unit locally from ${updated.room} → ${updated.rack} → ${updated.shelf} → ${updated.bin}. ${updated.qty} unit(s) remaining.`
+      );
+      onNotify?.(`Collected 1 unit of ${updated.partCode} locally (${updated.qty} left)!`);
+    }
+  }
+
+  async function handleSearchExternalAnyway() {
+    if (!sosResult) return;
+    setLoading(true);
+    try {
+      await proceedExternalSos(sosResult);
     } finally {
       setLoading(false);
     }
@@ -452,6 +503,74 @@ export function SosPage({
             </div>
           )}
 
+          {/* Internal Factory Storekeeper Match (checked BEFORE external SOS) */}
+          {localStockMatch && (
+            <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold uppercase tracking-wide">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Good news! This part is already inside your factory.
+                </span>
+                <span className="text-xs font-bold text-emerald-800">
+                  External SOS not broadcasted
+                </span>
+              </div>
+
+              <div className="grid sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-6 space-y-2">
+                  <h3 className="text-lg font-extrabold text-[#0F172A]">
+                    {localStockMatch.partName}
+                  </h3>
+                  <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[#2563EB]">
+                    <MapPin className="w-4 h-4 text-[#F97316] shrink-0" />
+                    {localStockMatch.room} → {localStockMatch.rack} → {localStockMatch.shelf} → {localStockMatch.bin}
+                  </div>
+                  <div className="text-sm font-extrabold text-emerald-800">
+                    {localStockMatch.qty} {localStockMatch.qty === 1 ? "unit" : "units"} available inside store
+                  </div>
+
+                  {localCollectedMsg && (
+                    <div className="text-xs font-bold text-emerald-900 bg-white border border-emerald-200 rounded-xl px-3 py-2">
+                      {localCollectedMsg}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={localStockMatch.qty <= 0}
+                      onClick={handleCollectLocally}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm disabled:opacity-40 transition"
+                    >
+                      <Package className="w-4 h-4" />
+                      Collect Locally
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSearchExternalAnyway}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-[#0F172A] text-xs sm:text-sm font-semibold transition"
+                    >
+                      Search External Network Anyway
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-6">
+                  <PhotoPinCanvas
+                    photoDataUrl={localStockMatch.photoDataUrl}
+                    pinX={localStockMatch.pinX}
+                    pinY={localStockMatch.pinY}
+                    isDemoPhoto={localStockMatch.isDemoPhoto}
+                    label={localStockMatch.partCode}
+                    heightClass="h-44"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Live Replies from Other Accounts */}
           {notifications.length > 0 && (
             <div className="space-y-2.5">
@@ -493,7 +612,7 @@ export function SosPage({
           )}
 
           {/* Match Results */}
-          {sosResult && (
+          {sosResult && !localStockMatch && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#0F172A]">

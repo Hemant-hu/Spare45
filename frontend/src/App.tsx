@@ -19,6 +19,7 @@ import { HistoryPage } from "./pages/HistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { ProviderInboxPage } from "./pages/ProviderInboxPage";
 import { SosPage } from "./pages/SosPage";
+import { StorekeeperPage } from "./pages/StorekeeperPage";
 import { UploadStockPage } from "./pages/UploadStockPage";
 import {
   ACCOUNTS,
@@ -546,6 +547,13 @@ export default function App() {
             currentAccount={currentAccount}
             onNavigate={setPage}
             onLoadDemoSos={handleLoadDemoSos}
+          />
+        )}
+        {page === "storekeeper" && (
+          <StorekeeperPage
+            key={currentAccount.id}
+            currentAccount={currentAccount}
+            onNotify={showToast}
           />
         )}
         {page === "sos" && (

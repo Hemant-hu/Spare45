@@ -6,6 +6,7 @@ import {
   ChevronDown,
   History,
   Upload,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { useState } from "react";
@@ -61,8 +62,9 @@ export function Navbar({
 }: NavbarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const totalBadge = notifications.length + inboxCount;
-  const navItems: { id: PageId; label: string; badge?: number }[] = [
+  const navItems: { id: PageId; label: string; badge?: number; isNew?: boolean }[] = [
     { id: "home", label: "Home" },
+    { id: "storekeeper", label: "AI Storekeeper", isNew: true },
     { id: "sos", label: "SOS Request" },
     { id: "upload", label: "Upload Stock" },
     { id: "provider", label: "Provider Inbox", badge: inboxCount },
@@ -103,7 +105,7 @@ export function Navbar({
           </div>
 
           {/* Center Nav (Desktop) */}
-          <nav className="hidden lg:flex items-center gap-5">
+          <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5">
             {navItems.map((item) => {
               const isActive = activePage === item.id || (item.id === "sos" && activePage === "dispatch");
               return (
@@ -117,6 +119,11 @@ export function Navbar({
                   }`}
                 >
                   {item.label}
+                  {item.isNew && (
+                    <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded-full bg-[#F97316] text-white leading-none uppercase tracking-wider">
+                      NEW
+                    </span>
+                  )}
                   {item.badge !== undefined && item.badge > 0 && (
                     <span className="px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700 leading-none">
                       {item.badge}
@@ -256,6 +263,7 @@ export function Navbar({
       {/* Mobile Sticky Bottom Tab Bar (< 1024px) */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 px-2 py-1.5 flex justify-around">
         {[
+          { id: "storekeeper" as PageId, label: "Memory", icon: Wrench },
           { id: "sos" as PageId, label: "SOS", icon: AlertTriangle },
           { id: "upload" as PageId, label: "Upload", icon: Upload },
           { id: "provider" as PageId, label: "Inbox", icon: Bell, badge: inboxCount },

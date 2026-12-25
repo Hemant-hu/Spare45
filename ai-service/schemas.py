@@ -20,6 +20,35 @@ class IngestStockResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list)
 
 
+class ShelfDetectedPart(BaseModel):
+    part_name: str
+    part_code: str
+    brand: str = "Generic"
+    qty: int = Field(default=1, ge=0)
+    pin_x: float = Field(default=50.0, ge=0.0, le=100.0)
+    pin_y: float = Field(default=50.0, ge=0.0, le=100.0)
+    confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    notes: str = ""
+
+
+class ScanShelfResponse(BaseModel):
+    items: List[ShelfDetectedPart] = Field(default_factory=list)
+    mode: str = Field(..., description="gemini | fallback")
+    warnings: List[str] = Field(default_factory=list)
+
+
+class FindPartInRackResponse(BaseModel):
+    found: bool
+    matched_part: str = ""
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    visible_label: str = ""
+    location_description: str = ""
+    bounding_box: Optional[List[int]] = None
+    mode: str = Field(default="gemini", description="gemini | fallback")
+    message: str = ""
+    error: Optional[str] = None
+
+
 class SOSParseResponse(BaseModel):
     part_name: str
     part_code: str

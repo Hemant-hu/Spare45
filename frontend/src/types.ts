@@ -1,4 +1,4 @@
-export type PageId = "home" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard";
+export type PageId = "home" | "storekeeper" | "sos" | "dispatch" | "upload" | "provider" | "history" | "dashboard";
 export type RoleMode = "requester" | "provider";
 export type ClusterZone = "Hingna MIDC, Nagpur" | "MIHAN SEZ, Nagpur";
 
@@ -321,4 +321,58 @@ export interface AccountSessionState {
   upload_draft: UploadDraft | null;
   provider_draft: ProviderDraft | null;
   dismissed_notification_ids: string[];
+}
+
+export type StorekeeperStatus = "verified" | "pending_verification" | "empty";
+
+export interface StorekeeperItem {
+  id: string;
+  accountId: string;
+  partName: string;
+  partCode: string;
+  brand: string;
+  qty: number;
+  room: string;
+  rack: string;
+  shelf: string;
+  bin: string;
+  photoDataUrl?: string | null;
+  isDemoPhoto?: boolean;
+  pinX?: number;
+  pinY?: number;
+  status: StorekeeperStatus;
+  source: "shelf_scan" | "knowledge_capture" | "demo";
+  isDemo?: boolean;
+  notes?: string;
+  lastVerifiedAt: string;
+  updatedAt: string;
+}
+
+export interface ShelfDetectedPart {
+  part_name: string;
+  part_code: string;
+  brand: string;
+  qty: number;
+  pin_x: number;
+  pin_y: number;
+  confidence: number;
+  notes?: string;
+}
+
+export interface ScanShelfResponse {
+  items: ShelfDetectedPart[];
+  mode: string;
+  warnings: string[];
+}
+
+export interface FindPartInRackResponse {
+  found: boolean;
+  matched_part: string;
+  confidence: number;
+  visible_label: string;
+  location_description: string;
+  bounding_box: [number, number, number, number] | null;
+  mode: string;
+  message: string;
+  error?: string | null;
 }

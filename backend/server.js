@@ -799,6 +799,69 @@ app.post("/api/ai/ingest-stock", upload.single("file"), async (req, res) => {
   }
 });
 
+app.post("/api/ai/scan-shelf", upload.single("file"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ detail: "No shelf photograph uploaded." });
+  try {
+    const form = new FormData();
+    form.append("file", new Blob([req.file.buffer], { type: req.file.mimetype }), req.file.originalname);
+    const aiRes = await fetch(`${AI_SERVICE_URL}/ai/scan-shelf`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(13500),
+    });
+    const data = await aiRes.json();
+    return res.status(aiRes.status).json(data);
+  } catch (err) {
+    return res.json({
+      items: [],
+      mode: "fallback",
+      warnings: [
+        `AI service error/timeout: ${err?.message || "unreachable"}. Enter part details manually and click the photo to pin its location.`,
+      ],
+    });
+  }
+});
+
+app.post(
+  "/api/ai/find-part-in-rack",
+  upload.fields([
+    { name: "rack_photo", maxCount: 1 },
+    { name: "reference_photo", maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const rack = req.files?.rack_photo?.[0];
+    if (!rack) return res.status(400).json({ detail: "Rack photograph is required." });
+    try {
+      const form = new FormData();
+      form.append("part_query", String(req.body.part_query || "").trim());
+      form.append("rack_photo", new Blob([rack.buffer], { type: rack.mimetype }), rack.originalname);
+      const ref = req.files?.reference_photo?.[0];
+      if (ref) {
+        form.append("reference_photo", new Blob([ref.buffer], { type: ref.mimetype }), ref.originalname);
+      }
+      const aiRes = await fetch(`${AI_SERVICE_URL}/ai/find-part-in-rack`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(13500),
+      });
+      const data = await aiRes.json();
+      return res.status(aiRes.status).json(data);
+    } catch (err) {
+      return res.json({
+        found: false,
+        matched_part: "",
+        confidence: 0,
+        visible_label: "",
+        location_description: "",
+        bounding_box: null,
+        mode: "fallback",
+        message: "Part not identified. Scan another rack.",
+        error: `AI service error/timeout: ${err?.message || "unreachable"}`,
+      });
+    }
+  }
+);
+
 function parseSosFallback(rawText = "") {
   const cleaned = String(rawText || "").trim();
   const lower = cleaned.toLowerCase();

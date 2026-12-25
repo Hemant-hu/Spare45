@@ -11,6 +11,7 @@ import {
   TrendingUp,
   Truck,
   Upload,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -78,6 +79,17 @@ export function HomePage({ currentAccount, onNavigate, onLoadDemoSos }: HomePage
             >
               <Upload className="w-4 h-4" />
               Upload Messy Stock
+            </button>
+
+            <button
+              onClick={() => onNavigate("storekeeper")}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-orange-50 text-[#0F172A] font-semibold border border-orange-200 shadow-sm transition"
+            >
+              <Wrench className="w-4 h-4 text-[#F97316]" />
+              AI Storekeeper
+              <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-[#F97316] text-white uppercase">
+                NEW
+              </span>
             </button>
           </div>
 

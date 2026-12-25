@@ -14,11 +14,13 @@ from db import (
 )
 
 from schemas import (
+    FindPartInRackResponse,
     HeatmapResponse,
     IngestStockResponse,
     MatchRequest,
     MatchResponse,
     SOSParseResponse,
+    ScanShelfResponse,
     VerifyDispatchResponse,
 )
 from services.gemini_client import is_gemini_enabled
@@ -26,6 +28,7 @@ from services.heatmap import get_cluster_heatmap
 from services.ingest_stock import ingest_stock_file
 from services.matcher import match_inventory
 from services.parse_sos import parse_sos_request
+from services.scan_shelf import find_part_in_rack, scan_shelf_photo
 from services.verify_dispatch import verify_dispatch_photo
 
 app = FastAPI(
@@ -68,6 +71,36 @@ async def ingest_stock(file: UploadFile = File(...)):
         filename=file.filename or "upload.jpg",
         content_type=file.content_type or "application/octet-stream",
         file_bytes=file_bytes,
+    )
+
+
+@app.post("/ai/scan-shelf", response_model=ScanShelfResponse)
+async def scan_shelf(file: UploadFile = File(...)):
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded shelf photo is empty.")
+    return scan_shelf_photo(
+        file_bytes=file_bytes,
+        mime_type=file.content_type or "image/jpeg",
+    )
+
+
+@app.post("/ai/find-part-in-rack", response_model=FindPartInRackResponse)
+async def ai_find_part_in_rack(
+    part_query: str = Form(default=""),
+    rack_photo: UploadFile = File(...),
+    reference_photo: Optional[UploadFile] = File(default=None),
+):
+    rack_bytes = await rack_photo.read()
+    if not rack_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded rack photo is empty.")
+    ref_bytes = await reference_photo.read() if reference_photo else None
+    return find_part_in_rack(
+        part_query=part_query,
+        rack_bytes=rack_bytes,
+        rack_mime=rack_photo.content_type or "image/jpeg",
+        ref_bytes=ref_bytes,
+        ref_mime=reference_photo.content_type if reference_photo else None,
     )
 
 
